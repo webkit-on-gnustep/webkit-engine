@@ -36,8 +36,7 @@ libfontconfig-dev     # finding fonts
 libxml2-dev           # XML and XHTML
 libxslt1-dev          # XSLT
 libsqlite3-dev        # storage (IndexedDB, caches)
-libgcrypt20-dev       # Web Crypto
-libtasn1-6-dev        # Web Crypto key formats
+libssl-dev            # Web Crypto (OpenSSL 3, WebKit's crypto backend since 2026-10)
 libwebp-dev           # WebP images
 libjpeg-dev           # JPEG images
 libpng-dev            # PNG images
@@ -65,6 +64,8 @@ libasound2-dev        # ALSA audio devices
 # GBM (USE_GBM=OFF: frames reach the app through shared memory; GL and WebGL
 # use EGL/GLES above), libinput, ATK, libsecret, AVIF, JPEG XL, WOFF2, LCMS,
 # hyphenation, bubblewrap, sysprof, documentation and introspection.
+# libgcrypt and libtasn1: only the old crypto backend (USE_OPENSSL=OFF) uses them.
+# PulseAudio: optional for libwebrtc; audio goes through ALSA.
 # Not needed at all: bison and flex.
 # Runtime-only (not for building): the GStreamer plugins (base, good, bad,
 # libav). They go in the SDK's runtime dependency list.
