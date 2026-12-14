@@ -1,0 +1,48 @@
+# Builds the Devuan 6 build image (both layers). Pull requests build it and
+# show the package list; merges to main also push it to GitHub Packages.
+# All the work is in scripts/image.sh, so it runs the same way locally.
+name: Devuan 6 build image
+
+on:
+  pull_request:
+    paths:
+      - 'targets/devuan6-amd64/**'
+      - 'scripts/image.sh'
+      - '.github/workflows/image-devuan6.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'targets/devuan6-amd64/**'
+      - 'scripts/image.sh'
+      - '.github/workflows/image-devuan6.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-devuan6-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: build image (devuan6-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Packages
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build both layers
+        if: github.event_name == 'pull_request'
+        run: ./scripts/image.sh devuan6-amd64
+
+      - name: Build and push both layers
+        if: github.event_name != 'pull_request'
+        run: ./scripts/image.sh devuan6-amd64 --push
