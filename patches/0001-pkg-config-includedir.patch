@@ -1,0 +1,85 @@
+From: Joseph Maloney
+Subject: [WPE] pkg-config files name the configured include directory
+
+The WPE and WPEPlatform .pc.in files hardcode includedir=${prefix}/include,
+so with CMAKE_INSTALL_INCLUDEDIR set elsewhere (Library/Headers under /System
+for GNUstep) pkg-config points at a directory with no headers and anything
+built against the engine fails to find them. Use
+@CMAKE_INSTALL_FULL_INCLUDEDIR@, which GNUInstallDirs sets to the same
+${prefix}/include by default, so default installs are unchanged.
+
+Taken from nextbsd/WebKit 6095bee978 (the pkg-config half). Candidate for
+upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/WebKit/WPEPlatform/wpe-platform.pc.in b/Source/WebKit/WPEPlatform/wpe-platform.pc.in
+--- a/Source/WebKit/WPEPlatform/wpe-platform.pc.in
++++ b/Source/WebKit/WPEPlatform/wpe-platform.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ moduledir=@WPE_PLATFORM_MODULE_DIR@
+ 
+ Name: WPE Platform
+diff --git a/Source/WebKit/WPEPlatform/wpe/drm/wpe-platform-drm.pc.in b/Source/WebKit/WPEPlatform/wpe/drm/wpe-platform-drm.pc.in
+--- a/Source/WebKit/WPEPlatform/wpe/drm/wpe-platform-drm.pc.in
++++ b/Source/WebKit/WPEPlatform/wpe/drm/wpe-platform-drm.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ 
+ Name: WPE DRM Platform
+ Description: DRM platform implementation for WPE WebKit
+diff --git a/Source/WebKit/WPEPlatform/wpe/headless/wpe-platform-headless.pc.in b/Source/WebKit/WPEPlatform/wpe/headless/wpe-platform-headless.pc.in
+--- a/Source/WebKit/WPEPlatform/wpe/headless/wpe-platform-headless.pc.in
++++ b/Source/WebKit/WPEPlatform/wpe/headless/wpe-platform-headless.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ 
+ Name: WPE Headless Platform
+ Description: Headless platform implementation for WPE WebKit
+diff --git a/Source/WebKit/WPEPlatform/wpe/wayland/wpe-platform-wayland.pc.in b/Source/WebKit/WPEPlatform/wpe/wayland/wpe-platform-wayland.pc.in
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/wpe-platform-wayland.pc.in
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/wpe-platform-wayland.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ 
+ Name: WPE Wayland Platform
+ Description: Wayland Platform implementation for WPE WebKit
+diff --git a/Source/WebKit/wpe/wpe-web-process-extension.pc.in b/Source/WebKit/wpe/wpe-web-process-extension.pc.in
+--- a/Source/WebKit/wpe/wpe-web-process-extension.pc.in
++++ b/Source/WebKit/wpe/wpe-web-process-extension.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ 
+ Name: WPE WebKit Web process extensions
+ Description: Embeddable Web content engine - Web process extensions
+diff --git a/Source/WebKit/wpe/wpe-webkit.pc.in b/Source/WebKit/wpe/wpe-webkit.pc.in
+--- a/Source/WebKit/wpe/wpe-webkit.pc.in
++++ b/Source/WebKit/wpe/wpe-webkit.pc.in
+@@ -1,7 +1,7 @@
+ prefix=@CMAKE_INSTALL_PREFIX@
+ exec_prefix=${prefix}
+ libdir=@LIB_INSTALL_DIR@
+-includedir=${prefix}/include
++includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+ 
+ Name: WPE WebKit
+ Description: Embeddable Web content engine

@@ -1,0 +1,70 @@
+# CMake options for the Devuan 6 amd64 engine build. Read by
+# scripts/configure.sh: one option per line, used exactly as written (spaces
+# included); "#" at the start of a line is a comment.
+#
+# Starting point: the configuration NextBSD builds today
+# (Tools/nextbsd/build-webkit.sh in nextbsd/WebKit), minus what only NextBSD
+# needs (its cross toolchain, its ICU, system malloc) and minus the GNUstep
+# API, which lives in webkit-framework, not in the engine.
+
+# The port and build type
+-DPORT=WPE
+-DCMAKE_BUILD_TYPE=Release
+
+# Linker: lld. WebKit only picks it by itself for LTO and developer builds.
+-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+-DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld
+
+# Platform: WPEPlatform's headless backend only. Frames reach the app through
+# shared memory; the app draws them in its own windows.
+-DENABLE_WPE_PLATFORM_HEADLESS=ON
+-DENABLE_WPE_PLATFORM_WAYLAND=OFF
+-DENABLE_WPE_PLATFORM_DRM=OFF
+-DENABLE_WPE_LEGACY_API=OFF
+-DENABLE_WPE_QT_API=OFF
+-DUSE_GBM=OFF
+-DUSE_LIBDRM=ON
+
+# Media and WebRTC: always on (GStreamer, libwebrtc)
+-DUSE_GSTREAMER=ON
+-DENABLE_VIDEO=ON
+-DENABLE_WEB_AUDIO=ON
+-DENABLE_MEDIA_SOURCE=ON
+-DENABLE_MEDIA_STREAM=ON
+-DENABLE_WEB_RTC=ON
+-DENABLE_MEDIA_RECORDER=OFF
+-DENABLE_WEB_CODECS=OFF
+-DENABLE_SPEECH_SYNTHESIS=OFF
+
+# Off: features and libraries we don't use
+-DENABLE_WEBDRIVER=OFF
+-DUSE_AVIF=OFF
+-DUSE_JPEGXL=OFF
+-DUSE_WOFF2=OFF
+-DUSE_LCMS=OFF
+-DENABLE_SPELLCHECK=OFF
+-DUSE_LIBHYPHEN=OFF
+-DENABLE_INTROSPECTION=OFF
+-DENABLE_DOCUMENTATION=OFF
+-DENABLE_JOURNALD_LOG=OFF
+-DUSE_LIBBACKTRACE=OFF
+-DENABLE_BUBBLEWRAP_SANDBOX=OFF
+-DUSE_ATK=OFF
+-DUSE_FLITE=OFF
+-DENABLE_GAMEPAD=OFF
+-DENABLE_WEBXR=OFF
+-DENABLE_MINIBROWSER=OFF
+-DENABLE_API_TESTS=OFF
+-DENABLE_LAYOUT_TESTS=OFF
+-DDEVELOPER_MODE=OFF
+-DUSE_SYSPROF_CAPTURE=OFF
+
+# Install layout: the same /System tree as NextBSD and Gershwin
+-DCMAKE_INSTALL_PREFIX=/System
+-DCMAKE_INSTALL_LIBDIR=Library/Libraries
+-DCMAKE_INSTALL_INCLUDEDIR=Library/Headers
+-DCMAKE_INSTALL_DATADIR=Library/Application Support
+-DLIB_INSTALL_DIR=/System/Library/Libraries
+-DEXEC_INSTALL_DIR=/System/Library/Tools
+-DLIBEXEC_INSTALL_DIR=/System/Library/Libraries/wpe-webkit-2.0

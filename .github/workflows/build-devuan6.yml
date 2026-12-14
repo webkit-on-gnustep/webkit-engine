@@ -1,0 +1,118 @@
+# Builds the engine for Devuan 6 amd64 inside the published build image
+# (no packages are installed per run: they're all in the image). All the work
+# is in ./build.sh, so it runs the same way by hand inside the image.
+#
+# ccache: restored from the last run at the start and saved at the end, even
+# when the build fails or runs out of time, so the next run only compiles
+# what changed. If a cold build doesn't fit in one job, re-running carries on
+# from the cache.
+name: Build engine (Devuan 6 amd64)
+
+on:
+  pull_request:
+    paths:
+      - 'build.sh'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'scripts/fetch-source.sh'
+      - 'scripts/sparse-checkout.list'
+      - 'scripts/apply-patches.sh'
+      - 'scripts/configure.sh'
+      - 'scripts/compile.sh'
+      - 'targets/devuan6-amd64/cmake.options'
+      - 'targets/devuan6-amd64/target.env'
+      - '.github/workflows/build-devuan6.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: build-devuan6-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TARGET: devuan6-amd64
+
+jobs:
+  build:
+    name: engine (devuan6-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/webkit-on-gnustep/build-devuan6-amd64:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      CCACHE_MAXSIZE: 6G
+      # The compiler's contents, not its timestamp: a rebuilt image keeps the
+      # cache valid as long as Clang itself is the same.
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build host
+        run: |
+          . /etc/os-release
+          echo "$PRETTY_NAME, $(nproc) CPUs, $(awk '/^MemTotal/{printf "%d", $2/1048576}' /proc/meminfo) GB RAM"
+          df -h "$GITHUB_WORKSPACE"
+          clang --version | head -1
+          git config --global --add safe.directory '*'
+          # Paths inside the container. The github.workspace context is the
+          # runner's own path (/home/runner/work/...), not this one (/__w/...).
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/out/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: ./build.sh fetch
+        run: ./build.sh fetch
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ env.TARGET }}-
+
+      - name: ./build.sh build
+        id: build
+        run: |
+          ccache -z > /dev/null
+          rc=0
+          ./build.sh build --target "$TARGET" --minutes 320 || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 3 ]; then
+            echo "::warning::Out of time before the build finished; re-run the job to carry on from ccache."
+          fi
+          exit "$rc"
+
+      - name: Save ccache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Report
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          . ./sources.lock
+          {
+            echo "### Engine build: $TARGET"
+            echo
+            echo "- WebKit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
+            echo "- Result: ${{ steps.build.outcome }} (exit ${{ steps.build.outputs.rc }})"
+            if [ -f "out/build/$TARGET/lib/libWPEWebKit-2.0.so" ]; then
+              echo "- libWPEWebKit-2.0.so: $(du -hL "out/build/$TARGET/lib/libWPEWebKit-2.0.so" | cut -f1)"
+            fi
+            echo "- Build directory: $(du -sh "out/build/$TARGET" | cut -f1)"
+            echo "- Disk free: $(df -h "$GITHUB_WORKSPACE" | awk 'NR==2{print $4}')"
+            echo
+            echo '```'
+            ccache -s
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"

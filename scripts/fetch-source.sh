@@ -12,7 +12,8 @@
 #
 # Running it again is cheap: if src/WebKit is already at the pin it does
 # nothing; if the pin moved, it fetches just the new commit. It never deletes
-# anything.
+# anything: local changes (such as applied patches) are stashed before the
+# checkout moves.
 
 set -eu
 
@@ -62,6 +63,12 @@ fi
 start=$(date +%s)
 say "fetching $WEBKIT_COMMIT from $WEBKIT_REPO"
 git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$WEBKIT_COMMIT"
+# Local changes (our patches, applied by ./build.sh build, or your own edits)
+# are kept in a stash, not thrown away; the build applies the patches again.
+if [ -n "$current" ] && [ -n "$(git -C "$dest" status --porcelain --untracked-files=no)" ]; then
+	git -C "$dest" stash push -q -m "webkit-engine: local changes at $current"
+	say "local changes in src/WebKit kept in a stash (git -C src/WebKit stash list)"
+fi
 say "checking out (downloads the files in the sparse list)"
 git -C "$dest" checkout -q --detach FETCH_HEAD
 
