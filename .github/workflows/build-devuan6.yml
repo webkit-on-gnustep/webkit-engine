@@ -120,7 +120,11 @@ jobs:
           # the SDK the way a GNUstep user would.
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          apt-get install -y -q --no-install-recommends gnustep-make
+          # Plus the packages the engine loads at run time (GStreamer plugins,
+          # TLS), which gmake checks for and asks the user to install.
+          req=$(readlink -f "out/archives/webkit-engine-$TARGET-latest.tar.zst")
+          loaded=$(sed -n "s/^LOADED_PACKAGES='\(.*\)'$/\1/p" "${req%.tar.zst}.REQUIREMENTS")
+          apt-get install -y -q --no-install-recommends gnustep-make $loaded
           . /usr/share/GNUstep/Makefiles/GNUstep.sh
           scripts/test-gmake-install.sh LOCAL
           scripts/test-gmake-install.sh USER
