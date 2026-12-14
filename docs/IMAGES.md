@@ -52,8 +52,8 @@ leaves the pool and the download fails: update the path and the SHA-256 in
 
 `targets/devuan6-amd64/image/Containerfile` starts from layer 1 and installs
 `deps.list` with `--no-install-recommends`. Every line of `deps.list` says why
-the package is there; `[media]` and `[webrtc]` mark the ones only needed with
-media or WebRTC turned on.
+the package is there. The engine is always built with media and WebRTC on, so
+every package in the list is needed; nothing is installed per build.
 
 ## Building it yourself
 
