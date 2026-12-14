@@ -112,8 +112,15 @@ badrp=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
 done)
 if [ -z "$badrp" ]; then ok "RUNPATH only \$ORIGIN/.. on the helpers ($nelf ELF files)"; else fail "unexpected RPATH/RUNPATH: $badrp"; fi
 norp=$(for p in WPEWebProcess WPENetworkProcess; do
-	readelf -dW "$pkglib/$p" 2>/dev/null | grep -q 'RUNPATH.*\$ORIGIN/\.\.' || printf '%s ' "$p"; done)
-if [ -z "$norp" ]; then ok "helpers find the library next to them"; else fail "no \$ORIGIN/.. RUNPATH on: $norp"; fi
+	readelf -dW "$pkglib/$p" 2>/dev/null | grep -Eq '\((RUN)?PATH\).*\$ORIGIN/\.\.' || printf '%s ' "$p"; done)
+if [ -z "$norp" ]; then
+	ok "helpers find the library next to them"
+else
+	fail "no \$ORIGIN/.. RPATH/RUNPATH on: $norp"
+	for p in $norp; do
+		echo "        $p: $(readelf -dW "$pkglib/$p" 2>/dev/null | grep -E 'NEEDED|PATH' | sed 's/^ *0x[0-9a-f]* *//' | tr -s ' ' | tr '\n' ';')"
+	done
+fi
 
 # libraries: the SDK's own Libraries/ stands in for the domain's.
 nf=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
