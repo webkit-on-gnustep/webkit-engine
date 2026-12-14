@@ -1,12 +1,11 @@
 # Build packages for the Devuan 6 (excalibur) amd64 target.
 #
 # One package per line; "#" starts a comment. Every line says why the package
-# is here. [media] = only needed with media on (GStreamer); [webrtc] = only
-# needed with WebRTC on. They're installed in the build image either way, so
-# one image serves both; ./build.sh deps (a later stage) will skip them for a
-# media-off native build.
+# is here. The engine is always built with media (GStreamer) and WebRTC
+# (libwebrtc) on, so everything here is needed.
 #
-# Draft: a real configure run (stage 3) will confirm or trim this list.
+# Starting point: the configuration NextBSD builds today and the Devuan list
+# in pkgdemon/gnustep-browser's README (section 1.10).
 
 # Toolchain
 clang                 # C/C++ compiler (Clang 19), the same family NextBSD uses
@@ -17,6 +16,7 @@ pkgconf               # finds the libraries below
 ccache                # compiler cache: makes rebuilds minutes instead of an hour
 git                   # ./build.sh fetch (shallow, sparse checkout)
 ca-certificates       # HTTPS for git and downloads
+zstd                  # CI: actions/cache compresses the compiler cache with it
 
 # WebKit's code generators
 perl                  # most of WebKit's generators
@@ -24,7 +24,7 @@ python3               # the rest of them
 ruby                  # JavaScriptCore's offline assembler
 gperf                 # perfect-hash tables (CSS properties, HTML names, ...)
 unifdef               # strips #if blocks from installed headers
-bison                 # WebCore's XPath grammar (to confirm in stage 3)
+nasm                  # libwebrtc's and BoringSSL's assembly (configure stops without it)
 
 # Core libraries
 libglib2.0-dev        # WPE's run loop, IPC, process launching, public API
@@ -47,19 +47,24 @@ zlib1g-dev            # compression
 libepoxy-dev          # OpenGL function loading
 libegl-dev            # EGL
 libgles-dev           # OpenGL ES
-libdrm-dev            # GPU buffers
-libgbm-dev            # GPU buffer allocation
+libdrm-dev            # GPU buffer formats (USE_LIBDRM)
 libxkbcommon-dev      # keyboard keysyms for WPEPlatform
 
-# Media [media]
-libgstreamer1.0-dev                 # [media] video, audio, capture, WebRTC glue
-libgstreamer-plugins-base1.0-dev    # [media] app, video, audio, GL helpers
-libgstreamer-plugins-bad1.0-dev     # [media] codec parsers, WebRTC helpers
+# Media
+libgstreamer1.0-dev                 # video, audio, capture, WebRTC glue
+libgstreamer-plugins-base1.0-dev    # app, video, audio, GL helpers
+libgstreamer-plugins-bad1.0-dev     # codec parsers, WebRTC helpers
 
-# WebRTC [webrtc]
-libevent-dev          # [webrtc] taken from the system by libwebrtc
-libopus-dev           # [webrtc] taken from the system by libwebrtc
+# WebRTC (libwebrtc, bundled in WebKit; these come from the system)
+libevent-dev          # libwebrtc's event loop
+libopus-dev           # Opus audio codec
+libvpx-dev            # VP8/VP9 (bundled headers are Apple-only; build stops without it)
+libasound2-dev        # ALSA audio devices
 
 # Left out on purpose (turned off in the build): systemd/journald, Wayland,
-# libinput, ATK, libsecret, AVIF, JPEG XL, WOFF2, LCMS, hyphenation,
-# bubblewrap, sysprof, documentation and introspection.
+# GBM (USE_GBM=OFF: frames reach the app through shared memory; GL and WebGL
+# use EGL/GLES above), libinput, ATK, libsecret, AVIF, JPEG XL, WOFF2, LCMS,
+# hyphenation, bubblewrap, sysprof, documentation and introspection.
+# Not needed at all: bison and flex.
+# Runtime-only (not for building): the GStreamer plugins (base, good, bad,
+# libav). They go in the SDK's runtime dependency list.

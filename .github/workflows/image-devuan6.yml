@@ -6,13 +6,15 @@ name: Devuan 6 build image
 on:
   pull_request:
     paths:
-      - 'targets/devuan6-amd64/**'
+      - 'targets/devuan6-amd64/deps.list'
+      - 'targets/devuan6-amd64/image/**'
       - 'scripts/image.sh'
       - '.github/workflows/image-devuan6.yml'
   push:
     branches: [main]
     paths:
-      - 'targets/devuan6-amd64/**'
+      - 'targets/devuan6-amd64/deps.list'
+      - 'targets/devuan6-amd64/image/**'
       - 'scripts/image.sh'
       - '.github/workflows/image-devuan6.yml'
   workflow_dispatch:
