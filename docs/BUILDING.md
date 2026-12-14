@@ -7,7 +7,8 @@ stages, one pull request at a time; this page grows with it.
 |---|---|
 | 1 | The Devuan 6 build image (`scripts/image.sh`, see [IMAGES.md](IMAGES.md)) |
 | 2 | `./build.sh fetch`: the pinned WebKit checkout |
-| 3 and later | Configuring and compiling the engine, the SDK, other targets |
+| 3 | `./build.sh build`: patches, configure, compile (Devuan 6 amd64) |
+| 4 and later | The SDK, checks, other targets |
 
 ## Quick start
 
@@ -17,7 +18,9 @@ cd webkit-engine
 ./build.sh fetch
 ```
 
-Works anywhere with `git` and a POSIX `sh`: Linux, NextBSD, FreeBSD, macOS.
+`fetch` works anywhere with `git` and a POSIX `sh`: Linux, NextBSD, FreeBSD,
+macOS. To build, you need the packages in the target's `deps.list`; the
+easiest way is the build image (see [Building in the image](#building-in-the-image)).
 
 ## ./build.sh
 
@@ -27,7 +30,7 @@ Works anywhere with `git` and a POSIX `sh`: Linux, NextBSD, FreeBSD, macOS.
 |---|---|---|
 | `fetch` | Checks out the pinned WebKit commit into `src/WebKit` | works |
 | `deps` | Installs what's missing for this OS, asking first | later |
-| `build` | Applies patches, configures, compiles | later |
+| `build` | Applies patches, configures, compiles | works |
 | `sdk` | Packages the engine SDK into `out/` | later |
 | `check` | Checks the SDK | later |
 
@@ -68,6 +71,78 @@ A submodule would make `git clone --recursive`, and CI checkouts with
 submodules, pull all of WebKit: many GB of history and test suites. Sparse
 checkouts inside submodules are also awkward. `sources.lock` records the pin
 in plain text instead.
+
+## Building: `./build.sh build`
+
+```sh
+./build.sh build                          # the only target today: devuan6-amd64
+./build.sh build --target devuan6-amd64   # the same, by name
+./build.sh build --minutes 300            # stop after 300 minutes (exit 3)
+```
+
+It does three things, each safe to repeat:
+
+1. **Patches** (`scripts/apply-patches.sh`): applies `patches/*.patch` in name
+   order to the checkout. Already-applied patches are skipped. A patch that
+   doesn't apply stops the build: the pin moved and the patch needs updating.
+2. **Configure** (`scripts/configure.sh`): runs CMake into
+   `out/build/<target>` with the options in `targets/<target>/cmake.options`
+   (one per line, used as written) and the compilers in
+   `targets/<target>/target.env`. It's skipped when neither file changed
+   since the last configure.
+3. **Compile** (`scripts/compile.sh`): runs ninja. With `--minutes` it stops
+   after that long and exits 3; running it again carries on.
+
+The engine is always built with media (GStreamer) and WebRTC (libwebrtc) on,
+the configuration NextBSD builds today. Expect a few hours the first time on
+four cores, about 20 GB of disk, and minutes for rebuilds once ccache is warm.
+
+### The build directory
+
+CMake remembers options in `out/build/<target>/CMakeCache.txt`. Adding or
+changing an option in `cmake.options` takes effect on the next build, but an
+option **removed** from the file keeps its old value there. For a clean
+configure, build into a new directory instead of deleting the old one:
+
+```sh
+BUILD_DIR=$PWD/out/build/devuan6-amd64-2 ./build.sh build
+```
+
+### Patches
+
+`patches/` holds the changes we carry on top of WebKit, each with a header
+saying why and when it can go. Today:
+
+- `0001-pkg-config-includedir.patch`: the installed `.pc` files name the
+  configured include directory (`/System/Library/Headers`) instead of
+  `<prefix>/include`. From nextbsd/WebKit; a candidate for upstream.
+
+Patches change files in the checkout. When the pin moves, `./build.sh fetch`
+stashes those changes (`git stash`) before checking out the new commit, and
+the next build applies the patches again. With `WEBKIT_SRC`, the patches are
+applied to your checkout too.
+
+### Building in the image
+
+CI builds inside `ghcr.io/webkit-on-gnustep/build-devuan6-amd64`, which has
+every package in `deps.list` installed. By hand, on any Linux machine with
+Docker or Podman:
+
+```sh
+docker run -it -v "$PWD:/work" -w /work \
+    ghcr.io/webkit-on-gnustep/build-devuan6-amd64 ./build.sh build
+```
+
+A `--container` option that does this for you comes in a later stage.
+
+### CI
+
+`.github/workflows/build-devuan6.yml` runs `./build.sh fetch` and
+`./build.sh build --minutes 320` in the image on pull requests that change the
+build, and by hand (workflow_dispatch). ccache is restored from the last run
+and saved at the end, even after a failure or a timeout, so a run that
+doesn't finish can be re-run to carry on. The run summary shows the result,
+the library size, disk use and the ccache statistics.
 
 ## Moving the pin
 
