@@ -1,0 +1,4 @@
+# The WebKit checkout made by ./build.sh fetch
+/src/
+# Build output: images, build directories, SDKs
+/out/
