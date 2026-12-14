@@ -1,0 +1,16 @@
+# The WebKit source this repository builds. Read by scripts/fetch-source.sh.
+#
+# WEBKIT_REPO is our mirror of upstream WebKit; WEBKIT_COMMIT is the one commit
+# every build uses. Until WPE 2.56 ships (around March 2027) the pin is a
+# commit on WebKit's main branch, because no release has WebRTC yet. After
+# that it moves to wpewebkit-2.56.x release tags.
+#
+# Moving the pin: change WEBKIT_COMMIT (and the two lines describing it) in a
+# pull request; CI fetches and builds it. See docs/BUILDING.md.
+
+WEBKIT_REPO=https://github.com/webkit-on-gnustep/WebKit.git
+WEBKIT_COMMIT=c0c58400b7472ace905c8069d786799ad476604f
+
+# For people, not scripts: where the commit is from.
+WEBKIT_COMMIT_BRANCH=main
+WEBKIT_COMMIT_DATE=2026-12-14

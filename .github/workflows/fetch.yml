@@ -1,0 +1,56 @@
+# Checks that the pinned WebKit commit (sources.lock) can be fetched, the same
+# way ./build.sh fetch does it locally, and reports how long it takes and how
+# big the checkout is. Runs on changes to the pin or the fetch scripts.
+name: Fetch WebKit
+
+on:
+  pull_request:
+    paths:
+      - 'build.sh'
+      - 'sources.lock'
+      - 'scripts/fetch-source.sh'
+      - 'scripts/sparse-checkout.list'
+      - '.github/workflows/fetch.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'build.sh'
+      - 'sources.lock'
+      - 'scripts/fetch-source.sh'
+      - 'scripts/sparse-checkout.list'
+      - '.github/workflows/fetch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    name: fetch pinned WebKit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ./build.sh fetch
+        run: |
+          start=$(date +%s)
+          ./build.sh fetch
+          end=$(date +%s)
+          echo "SECONDS_TAKEN=$((end - start))" >> "$GITHUB_ENV"
+
+      - name: Run it again (should be a no-op)
+        run: ./build.sh fetch
+
+      - name: Report
+        run: |
+          . ./sources.lock
+          size=$(du -sh src/WebKit | cut -f1)
+          files=$(git -C src/WebKit ls-files | wc -l)
+          {
+            echo "### Fetched WebKit"
+            echo
+            echo "- Commit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
+            echo "- Time: ${SECONDS_TAKEN} s"
+            echo "- Checkout size: $size ($files files)"
+          } >> "$GITHUB_STEP_SUMMARY"
