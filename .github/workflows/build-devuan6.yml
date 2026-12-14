@@ -106,7 +106,7 @@ jobs:
             echo "- WebKit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
             echo "- Result: ${{ steps.build.outcome }} (exit ${{ steps.build.outputs.rc }})"
             if [ -f "out/build/$TARGET/lib/libWPEWebKit-2.0.so" ]; then
-              echo "- libWPEWebKit-2.0.so: $(du -h "out/build/$TARGET/lib/libWPEWebKit-2.0.so" | cut -f1)"
+              echo "- libWPEWebKit-2.0.so: $(du -hL "out/build/$TARGET/lib/libWPEWebKit-2.0.so" | cut -f1)"
             fi
             echo "- Build directory: $(du -sh "out/build/$TARGET" | cut -f1)"
             echo "- Disk free: $(df -h "$GITHUB_WORKSPACE" | awk 'NR==2{print $4}')"
