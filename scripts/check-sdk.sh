@@ -112,7 +112,7 @@ badrp=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
 done)
 if [ -z "$badrp" ]; then ok "RUNPATH only \$ORIGIN/.. on the helpers ($nelf ELF files)"; else fail "unexpected RPATH/RUNPATH: $badrp"; fi
 norp=$(for p in WPEWebProcess WPENetworkProcess; do
-	readelf -dW "$pkglib/$p" 2>/dev/null | grep -Eq '\((RUN)?PATH\).*\$ORIGIN/\.\.' || printf '%s ' "$p"; done)
+	readelf -dW "$pkglib/$p" 2>/dev/null | grep -Eq '\(R(UN)?PATH\).*\$ORIGIN/\.\.' || printf '%s ' "$p"; done)
 if [ -z "$norp" ]; then
 	ok "helpers find the library next to them"
 else
