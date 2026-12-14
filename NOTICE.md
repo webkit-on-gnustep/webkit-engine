@@ -21,7 +21,7 @@ source, and only for the bundled code this build actually uses:
 | `xdgmime-README.txt` | xdgmime (MIME type lookup); its README states its license |
 | `pdf.js.txt`, `capstone.txt` | pdf.js and Capstone, when the build uses them |
 | `libwebrtc*` | libwebrtc (WebRTC), its patent grant, and its list of third-party code |
-| `abseil-cpp.txt`, `boringssl.txt`, `crc32c.txt`, `libsrtp.txt`, `libwebm.txt`, `libyuv.txt`, `opus.txt`, `pffft.txt`, `rnnoise.txt`, `sframe.txt` | Libraries bundled in libwebrtc, when the build uses them |
+| `abseil-cpp.txt`, `boringssl.txt`, `crc32c.txt`, `libsrtp.txt`, `libvpx*`, `libwebm.txt`, `libyuv.txt`, `opus.txt`, `pffft.txt`, `rnnoise.txt`, `sframe.txt` | Libraries bundled in libwebrtc, when the build uses them |
 
 The libraries the SDK links to from the system (GLib, libsoup, GStreamer,
 ICU, and the others in `RUNTIME-DEPENDS`) aren't part of the SDK; they come

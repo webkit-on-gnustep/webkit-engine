@@ -40,6 +40,9 @@ Source/ThirdParty/libwebrtc  Source/ThirdParty/libwebrtc/Source/LICENSE_THIRD_PA
 Source/ThirdParty/libwebrtc/Source/third_party/abseil-cpp  Source/ThirdParty/libwebrtc/Source/third_party/abseil-cpp/LICENSE    abseil-cpp.txt
 Source/ThirdParty/libwebrtc/Source/third_party/boringssl   Source/ThirdParty/libwebrtc/Source/third_party/boringssl/src/LICENSE boringssl.txt
 Source/ThirdParty/libwebrtc/Source/third_party/crc32c      Source/ThirdParty/libwebrtc/Source/third_party/crc32c/src/LICENSE    crc32c.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libvpx      Source/ThirdParty/libwebrtc/Source/third_party/libvpx/source/libvpx/LICENSE  libvpx.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libvpx      Source/ThirdParty/libwebrtc/Source/third_party/libvpx/source/libvpx/PATENTS  libvpx-PATENTS.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libvpx      Source/ThirdParty/libwebrtc/Source/third_party/libvpx/source/libvpx/third_party/x86inc/LICENSE  libvpx-x86inc.txt
 Source/ThirdParty/libwebrtc/Source/third_party/libsrtp     Source/ThirdParty/libwebrtc/Source/third_party/libsrtp/LICENSE       libsrtp.txt
 Source/ThirdParty/libwebrtc/Source/third_party/libwebm     Source/ThirdParty/libwebrtc/Source/third_party/libwebm/LICENSE.TXT   libwebm.txt
 Source/ThirdParty/libwebrtc/Source/third_party/libyuv      Source/ThirdParty/libwebrtc/Source/third_party/libyuv/LICENSE        libyuv.txt
