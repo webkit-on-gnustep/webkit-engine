@@ -46,12 +46,10 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      CCACHE_DIR: ${{ github.workspace }}/out/ccache
       CCACHE_MAXSIZE: 6G
       # The compiler's contents, not its timestamp: a rebuilt image keeps the
       # cache valid as long as Clang itself is the same.
       CCACHE_COMPILERCHECK: content
-      CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_NOHASHDIR: 'true'
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
     steps:
@@ -64,6 +62,10 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
           clang --version | head -1
           git config --global --add safe.directory '*'
+          # Paths inside the container. The github.workspace context is the
+          # runner's own path (/home/runner/work/...), not this one (/__w/...).
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/out/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: ./build.sh fetch
         run: ./build.sh fetch
@@ -113,3 +115,4 @@ jobs:
             ccache -s
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
