@@ -99,9 +99,10 @@ extra=$(find "$sdk" -name '*.a' -o -name '*.la')
 if [ -z "$extra" ]; then ok "no static or libtool libraries"; else fail "static/libtool: $extra"; fi
 
 elfs=$(find "$sdk" -type f | while IFS= read -r f; do
-	readelf -h "$f" >/dev/null 2>&1 && printf '%s\n' "$f"; done)
+	if readelf -h "$f" >/dev/null 2>&1; then printf '%s\n' "$f"; fi; done)
 nelf=$(printf '%s\n' "$elfs" | grep -c . || true)
 badrp=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
+	[ -n "$f" ] || continue
 	rp=$(readelf -dW "$f" | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]$/\2/p')
 	[ -n "$rp" ] || continue
 	case $f in
@@ -116,6 +117,7 @@ if [ -z "$norp" ]; then ok "helpers find the library next to them"; else fail "n
 
 # libraries: the SDK's own Libraries/ stands in for the domain's.
 nf=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
+	[ -n "$f" ] || continue
 	LD_LIBRARY_PATH=$lib ldd "$f" 2>&1 | grep 'not found' | sed "s#^#${f#"$sdk"/}: #"
 done)
 if [ -z "$nf" ]; then ok "every library found ($nelf ELF files)"; else fail "libraries not found:"; echo "$nf" | sort -u | sed 's/^/        /'; fi

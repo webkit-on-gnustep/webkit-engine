@@ -84,7 +84,7 @@ mkdir -p "$docs/LICENSES"
 # The ELF files, one per line.
 elfs=$work/elf.list
 find "$sdk" -type f | sort | while IFS= read -r f; do
-	readelf -h "$f" >/dev/null 2>&1 && printf '%s\n' "$f"
+	if readelf -h "$f" >/dev/null 2>&1; then printf '%s\n' "$f"; fi
 done >"$elfs"
 [ -s "$elfs" ] || die "no libraries or programs were installed"
 
