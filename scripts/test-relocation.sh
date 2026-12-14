@@ -28,7 +28,7 @@ done
 
 unpack() {	# unpack <parent>: unpack into it, print the SDK folder
 	mkdir -p "$1"
-	zstd -dc "$tarball" | tar -C "$1" -xf -
+	zstd -dc <"$tarball" | tar -C "$1" -xf -
 	printf '%s/%s\n' "$1" "$(ls -A "$1")"
 }
 base=$(mktemp -d "${TMPDIR:-/tmp}/webkit-engine-reloc.XXXXXX")

@@ -50,7 +50,7 @@ if [ -n "${CHECK_DIR:-}" ]; then
 else
 	unpack=$(mktemp -d "${TMPDIR:-/tmp}/webkit-engine-check.XXXXXX")
 fi
-zstd -dc "$tarball" | tar -C "$unpack" -xf -
+zstd -dc <"$tarball" | tar -C "$unpack" -xf -
 top=$(ls -A "$unpack")
 [ "$(printf '%s\n' "$top" | grep -c .)" = 1 ] || die "the archive should hold one folder, not: $top"
 sdk=$unpack/$top

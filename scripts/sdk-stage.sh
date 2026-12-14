@@ -146,10 +146,10 @@ fi
 command -v zstd >/dev/null 2>&1 || die "needs zstd to unpack the SDK"
 unpack=$stage/sdk
 mkdir -p "$unpack"
-top=$(zstd -dc "$tarball" | tar -tf - | head -1 | cut -d/ -f1)
+top=$(zstd -dc <"$tarball" | tar -tf - | head -1 | cut -d/ -f1)
 [ -n "$top" ] || die "$(basename "$tarball") is empty or not an SDK"
 if [ ! -d "$unpack/$top" ]; then
-	zstd -dc "$tarball" | tar -C "$unpack" -xf -
+	zstd -dc <"$tarball" | tar -C "$unpack" -xf -
 fi
 sdk=$unpack/$top
 req=$sdk/Documentation/REQUIREMENTS
