@@ -9,9 +9,10 @@
 #   fetch                     check out the pinned WebKit commit into src/WebKit
 #   build [--target T] [--minutes N]
 #                             apply patches/, configure, compile into out/build/T
+#   sdk [--target T]          package the built engine into out/sdk/T/latest/
+#   check [--target T] [--installed] [SDK.tar.zst]
+#                             unpack the SDK (default: the latest) and check it
 #   deps     install what's missing for this OS (later stage)
-#   sdk      package the engine SDK into out/ (later stage)
-#   check    check the SDK (later stage)
 #
 # Environment: WEBKIT_SRC=/path uses an existing WebKit checkout;
 # BUILD_DIR=/path builds somewhere other than out/build/<target>.
@@ -19,7 +20,7 @@
 set -eu
 
 root=$(cd "$(dirname "$0")" && pwd)
-usage() { sed -n '8,18s/^# \{0,1\}//p' "$root/build.sh"; }
+usage() { sed -n '8,21s/^# \{0,1\}//p' "$root/build.sh"; }
 
 # The target: --target, or the only one in targets/.
 pick_target() {
@@ -55,7 +56,33 @@ build)
 	"$root/scripts/apply-patches.sh"
 	"$root/scripts/configure.sh" "$target"
 	exec "$root/scripts/compile.sh" "$target" $minutes ;;
-deps|sdk|check)
+sdk)
+	target=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--target) target=${2:?--target needs a name}; shift 2 ;;
+		*) echo "build.sh: unknown option '$1'" >&2; usage; exit 2 ;;
+		esac
+	done
+	pick_target
+	exec "$root/scripts/package-sdk.sh" "$target" ;;
+check)
+	target= installed= tarball=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--target) target=${2:?--target needs a name}; shift 2 ;;
+		--installed) installed=--installed; shift ;;
+		-*) echo "build.sh: unknown option '$1'" >&2; usage; exit 2 ;;
+		*) tarball=$1; shift ;;
+		esac
+	done
+	if [ -z "$tarball" ]; then
+		pick_target
+		tarball=$root/out/sdk/$target/latest/webkit-engine-sdk-$target.tar.zst
+		[ -f "$tarball" ] || { echo "build.sh: no SDK for $target yet (run ./build.sh sdk)" >&2; exit 2; }
+	fi
+	exec "$root/scripts/check-sdk.sh" $installed "$tarball" ;;
+deps)
 	echo "build.sh: '$step' isn't here yet; it arrives in a later stage (see docs/BUILDING.md)." >&2
 	exit 2 ;;
 -h|--help|help)

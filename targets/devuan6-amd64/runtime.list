@@ -1,0 +1,13 @@
+# Packages the engine loads at run time without linking to them, so
+# package-sdk.sh can't find them from the libraries. They're added to the
+# SDK's RUNTIME-DEPENDS after the linked ones.
+#
+# One package per line; "#" starts a comment. Every line says why. The
+# GStreamer plugin set gets its real test in stage 5 (a Jitsi call).
+
+glib-networking               # TLS for libsoup (https://), loaded as a GIO module
+gstreamer1.0-plugins-base     # playback, decoding, audio/video conversion, ALSA output, appsrc/appsink
+gstreamer1.0-plugins-good     # VP8/VP9, Matroska/WebM, MP4, RTP, PulseAudio output, camera (v4l2)
+gstreamer1.0-plugins-bad      # codec parsers and MSE/WebRTC helpers WebKit's media code uses
+gstreamer1.0-libav            # H.264 and AAC decoding (FFmpeg)
+gstreamer1.0-gl               # GL upload and conversion for video frames (WebGL, accelerated video)

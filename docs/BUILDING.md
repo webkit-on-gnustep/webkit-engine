@@ -8,7 +8,8 @@ stages, one pull request at a time; this page grows with it.
 | 1 | The Devuan 6 build image (`scripts/image.sh`, see [IMAGES.md](IMAGES.md)) |
 | 2 | `./build.sh fetch`: the pinned WebKit checkout |
 | 3 | `./build.sh build`: patches, configure, compile (Devuan 6 amd64) |
-| 4 and later | The SDK, checks, other targets |
+| 4 | `./build.sh sdk` and `./build.sh check`: the engine SDK (see [SDK.md](SDK.md)) |
+| 5 and later | A Jitsi call test, native builds, NextBSD targets |
 
 ## Quick start
 
@@ -31,8 +32,8 @@ easiest way is the build image (see [Building in the image](#building-in-the-ima
 | `fetch` | Checks out the pinned WebKit commit into `src/WebKit` | works |
 | `deps` | Installs what's missing for this OS, asking first | later |
 | `build` | Applies patches, configures, compiles | works |
-| `sdk` | Packages the engine SDK into `out/` | later |
-| `check` | Checks the SDK | later |
+| `sdk` | Packages the engine SDK into `out/sdk/<target>/latest/` | works |
+| `check` | Unpacks the SDK and checks it | works |
 
 ## The WebKit source: `./build.sh fetch`
 
@@ -137,12 +138,20 @@ A `--container` option that does this for you comes in a later stage.
 
 ### CI
 
-`.github/workflows/build-devuan6.yml` runs `./build.sh fetch` and
-`./build.sh build --minutes 320` in the image on pull requests that change the
-build, and by hand (workflow_dispatch). ccache is restored from the last run
-and saved at the end, even after a failure or a timeout, so a run that
-doesn't finish can be re-run to carry on. The run summary shows the result,
-the library size, disk use and the ccache statistics.
+`.github/workflows/build-devuan6.yml` runs on pull requests that change the
+build, on pushes to `main`, and by hand (workflow_dispatch):
+
+1. In the build image: `./build.sh fetch`, `./build.sh build --minutes 320`,
+   `./build.sh sdk`, `./build.sh check`. ccache is restored from the last run
+   and saved at the end, even after a failure or a timeout, so a run that
+   doesn't finish can be re-run to carry on. The SDK is attached to the run.
+2. On a bare Devuan 6 and a plain Debian 13 system: install the SDK's
+   `RUNTIME-DEPENDS` and nothing else, then `scripts/check-sdk.sh --installed`.
+3. On `main` only, when both pass: publish the SDK to the `continuous`
+   release (see [SDK.md](SDK.md)).
+
+The run summary shows the result, the library and SDK sizes, disk use and the
+ccache statistics.
 
 ## Moving the pin
 

@@ -1,0 +1,49 @@
+# The license texts that go into the SDK, taken from the WebKit checkout.
+# Read by scripts/package-sdk.sh.
+#
+# One line per file:   component   license file   name in the SDK
+#
+#   component  a directory in the checkout. The file goes in when the build
+#              uses anything under it (a source file it compiles, or a
+#              resource it embeds). "-" means always.
+#   file       the license text, relative to the checkout.
+#   name       its name in System/Library/Documentation/webkit-engine/LICENSES.
+#
+# package-sdk.sh stops when the build uses a bundled library (a directory in
+# Source/ThirdParty or in libwebrtc's third_party) that has no line here, so
+# a pin move that starts building something new can't ship without its
+# license. NOTICE.md says what each component is.
+
+# WebKit itself (WTF, JavaScriptCore, WebCore, WebKit, WPEPlatform)
+-  Source/WebCore/LICENSE-LGPL-2.1         WebKit-LGPL-2.1.txt
+-  Source/WebCore/LICENSE-LGPL-2           WebKit-LGPL-2.txt
+-  Source/WebCore/LICENSE-APPLE            WebKit-BSD.txt
+-  Source/JavaScriptCore/COPYING.LIB       JavaScriptCore-COPYING.LIB.txt
+
+# Code WTF carries from other projects
+-  Source/WTF/LICENSE-LLVM.txt             WTF-LLVM.txt
+-  Source/WTF/LICENSE-libc++.txt           WTF-libc++.txt
+-  Source/WTF/LICENSE-simde.txt            WTF-simde.txt
+-  Source/WTF/LICENSE-zmij.txt             WTF-zmij.txt
+
+# Bundled libraries
+Source/ThirdParty/ANGLE      Source/ThirdParty/ANGLE/LICENSE      ANGLE.txt
+Source/ThirdParty/skia       Source/ThirdParty/skia/LICENSE       Skia.txt
+Source/ThirdParty/xdgmime    Source/ThirdParty/xdgmime/README     xdgmime-README.txt
+Source/ThirdParty/pdfjs      Source/ThirdParty/pdfjs/LICENSE      pdf.js.txt
+Source/ThirdParty/capstone   Source/ThirdParty/capstone/Source/LICENSE.TXT  capstone.txt
+
+# libwebrtc and what it bundles
+Source/ThirdParty/libwebrtc  Source/ThirdParty/libwebrtc/Source/LICENSE              libwebrtc.txt
+Source/ThirdParty/libwebrtc  Source/ThirdParty/libwebrtc/Source/PATENTS              libwebrtc-PATENTS.txt
+Source/ThirdParty/libwebrtc  Source/ThirdParty/libwebrtc/Source/LICENSE_THIRD_PARTY  libwebrtc-third-party.txt
+Source/ThirdParty/libwebrtc/Source/third_party/abseil-cpp  Source/ThirdParty/libwebrtc/Source/third_party/abseil-cpp/LICENSE    abseil-cpp.txt
+Source/ThirdParty/libwebrtc/Source/third_party/boringssl   Source/ThirdParty/libwebrtc/Source/third_party/boringssl/src/LICENSE boringssl.txt
+Source/ThirdParty/libwebrtc/Source/third_party/crc32c      Source/ThirdParty/libwebrtc/Source/third_party/crc32c/src/LICENSE    crc32c.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libsrtp     Source/ThirdParty/libwebrtc/Source/third_party/libsrtp/LICENSE       libsrtp.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libwebm     Source/ThirdParty/libwebrtc/Source/third_party/libwebm/LICENSE.TXT   libwebm.txt
+Source/ThirdParty/libwebrtc/Source/third_party/libyuv      Source/ThirdParty/libwebrtc/Source/third_party/libyuv/LICENSE        libyuv.txt
+Source/ThirdParty/libwebrtc/Source/third_party/opus        Source/ThirdParty/libwebrtc/Source/third_party/opus/src/COPYING      opus.txt
+Source/ThirdParty/libwebrtc/Source/third_party/pffft       Source/ThirdParty/libwebrtc/Source/third_party/pffft/LICENSE         pffft.txt
+Source/ThirdParty/libwebrtc/Source/third_party/rnnoise     Source/ThirdParty/libwebrtc/Source/third_party/rnnoise/COPYING       rnnoise.txt
+Source/ThirdParty/libwebrtc/Source/third_party/sframe      Source/ThirdParty/libwebrtc/Source/third_party/sframe/src/LICENSE    sframe.txt
