@@ -35,9 +35,12 @@ for t in cmake ninja readelf ldconfig dpkg-query dpkg tar zstd sha256sum; do
 done
 ldconfig=$(command -v ldconfig || echo /sbin/ldconfig)
 
-if ninja -C "$build" -n 2>/dev/null | grep -q '^\['; then
-	die "the build isn't finished (run ./build.sh build)"
-fi
+# Bring the build up to date first. A finished build takes seconds here
+# (WebKit always has a few steps ninja re-runs, so "ninja -n" never comes
+# back empty); an unfinished one is finished, or stops packaging if it fails.
+say "checking the build is up to date"
+ninja -C "$build" >"$build/.sdk-ninja.log" 2>&1 ||
+	die "the build doesn't finish (see $build/.sdk-ninja.log, or run ./build.sh build)"
 
 # shellcheck disable=SC1090
 . "$tdir/target.env"
