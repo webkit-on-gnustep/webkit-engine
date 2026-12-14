@@ -16,6 +16,7 @@ pkgconf               # finds the libraries below
 ccache                # compiler cache: makes rebuilds minutes instead of an hour
 git                   # ./build.sh fetch (shallow, sparse checkout)
 ca-certificates       # HTTPS for git and downloads
+zstd                  # CI: actions/cache compresses the compiler cache with it
 
 # WebKit's code generators
 perl                  # most of WebKit's generators
