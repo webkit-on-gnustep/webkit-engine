@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * load-page: load a page with the engine's headless platform and check it
- * rendered, then list where the helper processes it started live. Used by
- * scripts/test-relocation.sh to show an unpacked or installed engine works
- * from wherever it is. Exit 0 when the page loaded and had the right title.
+ * ran (its title arrives and a script runs in it), then list where the
+ * helper processes it started live. Used by scripts/test-relocation.sh and
+ * scripts/test-gmake-install.sh to show an unpacked or installed engine
+ * works from wherever it is. Exit 0 when both happened.
  */
 
 #include <wpe/webkit.h>
 #include <wpe/headless/wpe-headless.h>
+#include <jsc/jsc.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -17,19 +19,63 @@
 
 static GMainLoop *loop;
 static int loaded;
+static int titled;
+
+static void
+finish_if_done(void)
+{
+	if (loaded && titled)
+		g_main_loop_quit(loop);
+}
+
+/* The script's result: proof the web process runs JavaScript. */
+static void
+script_done(GObject *object, GAsyncResult *result, gpointer data)
+{
+	GError *error = NULL;
+	JSCValue *value;
+
+	(void)data;
+	value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(object), result, &error);
+	if (!value) {
+		fprintf(stderr, "load-page: script failed: %s\n", error ? error->message : "?");
+		g_main_loop_quit(loop);
+		return;
+	}
+	if (jsc_value_is_number(value) && jsc_value_to_int32(value) == 42) {
+		printf("load-page: script ran (6 * 7 = 42)\n");
+		loaded = 1;
+	} else {
+		fprintf(stderr, "load-page: script gave the wrong answer\n");
+	}
+	g_object_unref(value);
+	if (loaded)
+		finish_if_done();
+	else
+		g_main_loop_quit(loop);
+}
 
 static void
 load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
 {
-	const char *title;
-
 	(void)data;
 	if (event != WEBKIT_LOAD_FINISHED)
 		return;
-	title = webkit_web_view_get_title(view);
-	printf("load-page: title \"%s\"\n", title ? title : "");
-	loaded = title && strcmp(title, "relocated") == 0;
-	g_main_loop_quit(loop);
+	webkit_web_view_evaluate_javascript(view, "6 * 7", -1, NULL, NULL, NULL, script_done, NULL);
+}
+
+/* The title can arrive after the load has finished. */
+static void
+title_changed(GObject *object, GParamSpec *pspec, gpointer data)
+{
+	const char *title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(object));
+
+	(void)pspec; (void)data;
+	if (title && strcmp(title, "relocated") == 0) {
+		printf("load-page: title \"%s\"\n", title);
+		titled = 1;
+		finish_if_done();
+	}
 }
 
 static gboolean
@@ -107,6 +153,7 @@ main(void)
 	}
 	view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, NULL));
 	g_signal_connect(view, "load-changed", G_CALLBACK(load_changed), NULL);
+	g_signal_connect(view, "notify::title", G_CALLBACK(title_changed), NULL);
 	g_signal_connect(view, "load-failed", G_CALLBACK(load_failed), NULL);
 	g_signal_connect(view, "web-process-terminated", G_CALLBACK(process_terminated), NULL);
 
@@ -116,6 +163,6 @@ main(void)
 	g_main_loop_run(loop);
 
 	list_helpers();
-	printf("load-page: %s\n", loaded ? "ok" : "FAILED");
-	return loaded ? 0 : 1;
+	printf("load-page: %s\n", loaded && titled ? "ok" : "FAILED");
+	return loaded && titled ? 0 : 1;
 }
