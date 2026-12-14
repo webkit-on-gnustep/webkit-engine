@@ -1,0 +1,11 @@
+# What ./build.sh fetch checks out of WebKit (git sparse-checkout patterns,
+# non-cone mode). Everything except tests, benchmarks and websites, which
+# the engine build doesn't use and which are most of WebKit's size.
+/*
+!/LayoutTests/
+!/JSTests/
+!/PerformanceTests/
+!/ManualTests/
+!/Websites/
+!/WebDriverTests/
+!/TestExpectations/
