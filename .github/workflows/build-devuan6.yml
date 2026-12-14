@@ -1,6 +1,12 @@
-# Builds the engine for Devuan 6 amd64 inside the published build image
-# (no packages are installed per run: they're all in the image). All the work
-# is in ./build.sh, so it runs the same way by hand inside the image.
+# Builds the engine SDK for Devuan 6 amd64 inside the published build image
+# with utils/build-script, checks it, shows it runs from wherever it's
+# unpacked, installs it into GNUstep domains with gmake, then unpacks it on
+# plain Devuan 6 and Debian 13 systems with only the packages in its
+# RUNTIME-DEPENDS and checks every library is found. All the work is in
+# utils/build-script and the GNUmakefile, so it runs the same way by hand.
+#
+# Pushes to main also publish the SDK to the "continuous" release, once the
+# checks on both systems pass.
 #
 # ccache: restored from the last run at the start and saved at the end, even
 # when the build fails or runs out of time, so the next run only compiles
@@ -11,16 +17,32 @@ name: Build engine (Devuan 6 amd64)
 on:
   pull_request:
     paths:
-      - 'build.sh'
+      - 'utils/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'GNUmakefile'
       - 'sources.lock'
       - 'patches/**'
-      - 'scripts/fetch-source.sh'
-      - 'scripts/sparse-checkout.list'
-      - 'scripts/apply-patches.sh'
-      - 'scripts/configure.sh'
-      - 'scripts/compile.sh'
+      - 'LICENSES/**'
+      - 'NOTICE.md'
       - 'targets/devuan6-amd64/cmake.options'
       - 'targets/devuan6-amd64/target.env'
+      - 'targets/devuan6-amd64/runtime.list'
+      - '.github/workflows/build-devuan6.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'utils/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'GNUmakefile'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'LICENSES/**'
+      - 'NOTICE.md'
+      - 'targets/devuan6-amd64/cmake.options'
+      - 'targets/devuan6-amd64/target.env'
+      - 'targets/devuan6-amd64/runtime.list'
       - '.github/workflows/build-devuan6.yml'
   workflow_dispatch:
 
@@ -67,8 +89,8 @@ jobs:
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/out/ccache" >> "$GITHUB_ENV"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
-      - name: ./build.sh fetch
-        run: ./build.sh fetch
+      - name: Fetch WebKit
+        run: utils/build-script --preset "$TARGET" --fetch-only
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
@@ -77,17 +99,56 @@ jobs:
           key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-${{ env.TARGET }}-
 
-      - name: ./build.sh build
+      - name: Build
         id: build
         run: |
           ccache -z > /dev/null
           rc=0
-          ./build.sh build --target "$TARGET" --minutes 320 || rc=$?
+          utils/build-script --preset "$TARGET" --minutes 320 || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           if [ "$rc" = 3 ]; then
             echo "::warning::Out of time before the build finished; re-run the job to carry on from ccache."
           fi
           exit "$rc"
+
+      - name: Archive, check, run from two places
+        run: utils/build-script --preset "$TARGET" --test
+
+      - name: gmake install into GNUstep domains
+        run: |
+          # Test-only: Debian's gnustep-make (its "debian" layout), to install
+          # the SDK the way a GNUstep user would.
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          # Plus the packages the engine loads at run time (GStreamer plugins,
+          # TLS), which gmake checks for and asks the user to install.
+          req=$(readlink -f "out/archives/webkit-engine-$TARGET-latest.tar.zst")
+          loaded=$(sed -n "s/^LOADED_PACKAGES='\(.*\)'$/\1/p" "${req%.tar.zst}.REQUIREMENTS")
+          apt-get install -y -q --no-install-recommends gnustep-make $loaded
+          . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          scripts/test-gmake-install.sh LOCAL
+          scripts/test-gmake-install.sh USER
+
+      - name: Name the SDK for the release
+        run: |
+          mkdir -p out/upload
+          sdk=$(readlink -f "out/archives/webkit-engine-$TARGET-latest.tar.zst")
+          name=$(basename "$sdk" .tar.zst)
+          cp "$sdk" "out/upload/webkit-engine-$TARGET.tar.zst"
+          (cd out/upload && sha256sum "webkit-engine-$TARGET.tar.zst" > "webkit-engine-$TARGET.tar.zst.sha256")
+          for f in BUILD-INFO REQUIREMENTS RUNTIME-DEPENDS; do
+            cp "out/archives/$name.$f" "out/upload/webkit-engine-$TARGET.$f"
+          done
+          ls -l out/upload
+
+      - name: Upload the SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: out/upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
       - name: Save ccache
         if: always() && steps.build.outcome != 'skipped'
@@ -105,10 +166,14 @@ jobs:
             echo
             echo "- WebKit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
             echo "- Result: ${{ steps.build.outcome }} (exit ${{ steps.build.outputs.rc }})"
-            if [ -f "out/build/$TARGET/lib/libWPEWebKit-2.0.so" ]; then
-              echo "- libWPEWebKit-2.0.so: $(du -hL "out/build/$TARGET/lib/libWPEWebKit-2.0.so" | cut -f1)"
+            if [ -f "out/obj/$TARGET/lib/libWPEWebKit-2.0.so" ]; then
+              echo "- libWPEWebKit-2.0.so: $(du -hL "out/obj/$TARGET/lib/libWPEWebKit-2.0.so" | cut -f1)"
             fi
-            echo "- Build directory: $(du -sh "out/build/$TARGET" | cut -f1)"
+            sdk=out/archives/webkit-engine-$TARGET-latest.tar.zst
+            if [ -e "$sdk" ]; then
+              echo "- SDK: $(basename "$(readlink -f "$sdk")"), $(du -hL "$sdk" | cut -f1)"
+            fi
+            echo "- Build directory: $(du -sh "out/obj/$TARGET" | cut -f1)"
             echo "- Disk free: $(df -h "$GITHUB_WORKSPACE" | awk 'NR==2{print $4}')"
             echo
             echo '```'
@@ -116,3 +181,95 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
+
+  # The SDK on systems that have only its RUNTIME-DEPENDS: the bare Devuan
+  # image the build image is made from, and Debian 13.
+  verify-devuan6:
+    name: SDK on Devuan 6
+    needs: build
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/webkit-on-gnustep/devuan:6-amd64
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: sdk
+      - name: Install RUNTIME-DEPENDS
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          # zstd and binutils are for check-sdk.sh, not the SDK.
+          apt-get install -y -q --no-install-recommends zstd binutils \
+            $(sed 's/#.*//' sdk/webkit-engine-$TARGET.RUNTIME-DEPENDS)
+      - name: Check the SDK
+        run: |
+          cd sdk && sha256sum -c webkit-engine-$TARGET.tar.zst.sha256 && cd ..
+          scripts/check-sdk.sh --installed sdk/webkit-engine-$TARGET.tar.zst
+
+  verify-debian13:
+    name: SDK on Debian 13
+    needs: build
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: sdk
+      - name: Install RUNTIME-DEPENDS
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          # zstd and binutils are for check-sdk.sh, not the SDK.
+          apt-get install -y -q --no-install-recommends zstd binutils \
+            $(sed 's/#.*//' sdk/webkit-engine-$TARGET.RUNTIME-DEPENDS)
+      - name: Check the SDK
+        run: |
+          cd sdk && sha256sum -c webkit-engine-$TARGET.tar.zst.sha256 && cd ..
+          scripts/check-sdk.sh --installed sdk/webkit-engine-$TARGET.tar.zst
+
+  # main only: replace this target's files on the "continuous" release and
+  # move its tag to this commit.
+  publish:
+    name: Publish to the continuous release
+    needs: [build, verify-devuan6, verify-debian13]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: sdk
+      - name: Publish
+        run: |
+          tag=continuous
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+              --title "Engine SDK (continuous)" --notes "Built from main."
+          fi
+          gh release upload "$tag" --clobber sdk/*
+          {
+            echo "The engine SDK, built from \`main\` at $GITHUB_SHA."
+            echo "Each target's files are replaced when main changes; install one with the GNUmakefile (gmake && gmake install); see docs/SDK.md."
+            echo
+            echo "**$TARGET**"
+            echo
+            echo '```'
+            sed '/^#/d' sdk/webkit-engine-$TARGET.BUILD-INFO
+            echo '```'
+          } > notes.md
+          gh release edit "$tag" --notes-file notes.md

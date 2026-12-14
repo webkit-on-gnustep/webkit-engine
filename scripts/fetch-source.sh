@@ -4,7 +4,7 @@
 #
 # fetch-source.sh: check out the pinned WebKit commit (sources.lock) into
 # src/WebKit, shallow and sparse: one commit, no history, no tests.
-# Called by ./build.sh fetch. See docs/BUILDING.md.
+# Called by utils/build-script. See docs/BUILDING.md.
 #
 # WEBKIT_SRC=/path/to/WebKit uses an existing checkout instead (for example a
 # full clone you work on upstream patches in). It's used as it is; if it isn't
@@ -36,7 +36,7 @@ if [ -n "${WEBKIT_SRC:-}" ]; then
 	exit 0
 fi
 
-dest=$root/src/WebKit
+dest=${SRCROOT:-$root/src}/WebKit
 
 if [ ! -d "$dest/.git" ]; then
 	say "new checkout in src/WebKit"
@@ -63,7 +63,7 @@ fi
 start=$(date +%s)
 say "fetching $WEBKIT_COMMIT from $WEBKIT_REPO"
 git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$WEBKIT_COMMIT"
-# Local changes (our patches, applied by ./build.sh build, or your own edits)
+# Local changes (our patches, applied by utils/build-script, or your own edits)
 # are kept in a stash, not thrown away; the build applies the patches again.
 if [ -n "$current" ] && [ -n "$(git -C "$dest" status --porcelain --untracked-files=no)" ]; then
 	git -C "$dest" stash push -q -m "webkit-engine: local changes at $current"

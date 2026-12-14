@@ -60,11 +60,22 @@
 -DDEVELOPER_MODE=OFF
 -DUSE_SYSPROF_CAPTURE=OFF
 
-# Install layout: the same /System tree as NextBSD and Gershwin
--DCMAKE_INSTALL_PREFIX=/System
--DCMAKE_INSTALL_LIBDIR=Library/Libraries
--DCMAKE_INSTALL_INCLUDEDIR=Library/Headers
--DCMAKE_INSTALL_DATADIR=Library/Application Support
--DLIB_INSTALL_DIR=/System/Library/Libraries
--DEXEC_INSTALL_DIR=/System/Library/Tools
--DLIBEXEC_INSTALL_DIR=/System/Library/Libraries/wpe-webkit-2.0
+# No precompiled headers: they record the build folder's absolute path, so a
+# ccache hit from another OBJROOT (or another machine) fails with "malformed
+# or corrupted AST file". They only speed up a few targets (mostly ANGLE).
+-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+
+# Install layout: relocatable. The prefix is a placeholder that exists nowhere,
+# so anything that still used it would fail visibly; patch 0002 makes the
+# engine find its parts next to libWPEWebKit wherever it's installed, and the
+# archive (utils/build-script --archive) holds only the folders below it.
+# Everything the engine looks up at run time lives under Libraries/ (data
+# included), so it keeps the same place relative to the library in every
+# GNUstep layout; gmake install puts Libraries/ and Headers/ into the domain.
+-DCMAKE_INSTALL_PREFIX=/__webkit_engine__
+-DCMAKE_INSTALL_LIBDIR=Libraries
+-DCMAKE_INSTALL_INCLUDEDIR=Headers
+-DCMAKE_INSTALL_DATADIR=Libraries
+-DLIB_INSTALL_DIR=/__webkit_engine__/Libraries
+-DEXEC_INSTALL_DIR=/__webkit_engine__/Tools
+-DLIBEXEC_INSTALL_DIR=/__webkit_engine__/Libraries/wpe-webkit-2.0

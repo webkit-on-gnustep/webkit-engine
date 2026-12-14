@@ -1,0 +1,253 @@
+From: Joseph Maloney
+Subject: [WPE] Find helpers, injected bundle, inspector resources and platform
+ modules next to the installed library
+
+An installed engine has its own paths compiled in: the helper processes
+(PKGLIBEXECDIR), the injected bundle (PKGLIBDIR), the inspector resources
+(PKGDATADIR) and the WPEPlatform modules (WPE_PLATFORM_MODULE_DIR). Copy the
+installed files somewhere else and the library still looks in the old place;
+WEBKIT_EXEC_PATH, the only way to move the helpers, is honoured only in
+developer builds.
+
+Each of those paths is below the library's install directory, so find the
+directory libWPEWebKit was actually loaded from (dladdr on itself, symbolic
+links resolved) and use the same relative path below it when it exists there.
+Otherwise the compiled-in path is used as before. The helper processes get
+an $ORIGIN/.. RUNPATH so they load the library next to them, which also
+guarantees helpers and library are always the same build.
+
+This lets one engine build be installed into any location (for webkit-on-
+gnustep, any GNUstep domain) without rebuilding.
+
+Upstream: candidate. webkit-on-gnustep keeps DATADIR under the library
+directory so that PKGDATADIR is below it too.
+
+diff --git a/Source/WTF/wtf/PlatformWPE.cmake b/Source/WTF/wtf/PlatformWPE.cmake
+index d1349f50..af7faa2e 100644
+--- a/Source/WTF/wtf/PlatformWPE.cmake
++++ b/Source/WTF/wtf/PlatformWPE.cmake
+@@ -68,6 +68,7 @@ list(APPEND WTF_PUBLIC_HEADERS
+     glib/GThreadSafeWeakPtr.h
+     glib/GTypedefs.h
+     glib/GUniquePtr.h
++    glib/RelocatedInstallPath.h
+     glib/GWeakPtr.h
+     glib/RunLoopSourcePriority.h
+     glib/Sandbox.h
+@@ -92,6 +93,7 @@ list(APPEND WTF_LIBRARIES
+ 
+ list(APPEND WTF_PRIVATE_DEFINITIONS
+     PKGDATADIR="${CMAKE_INSTALL_FULL_DATADIR}/wpe-webkit-${WPE_API_VERSION}"
++    INSTALLED_LIBDIR="${LIB_INSTALL_DIR}"
+ )
+ 
+ if (ENABLE_JOURNALD_LOG)
+diff --git a/Source/WTF/wtf/glib/GResources.cpp b/Source/WTF/wtf/glib/GResources.cpp
+index 885eead4..7752d0ae 100644
+--- a/Source/WTF/wtf/glib/GResources.cpp
++++ b/Source/WTF/wtf/glib/GResources.cpp
+@@ -25,6 +25,7 @@
+ #include <mutex>
+ #include <wtf/glib/GRefPtr.h>
+ #include <wtf/glib/GUniquePtr.h>
++#include <wtf/glib/RelocatedInstallPath.h>
+ 
+ namespace WTF {
+ 
+@@ -34,7 +35,9 @@ void registerInspectorResourceIfNeeded()
+ {
+     static std::once_flag onceFlag;
+     std::call_once(onceFlag, [] {
+-        const char* dataDir = PKGDATADIR;
++        // Next to the installed library, wherever the engine was installed.
++        static const GUniquePtr<char> installedDataDir(relocatedInstallPath(PKGDATADIR, INSTALLED_LIBDIR));
++        const char* dataDir = installedDataDir.get();
+         GUniqueOutPtr<GError> error;
+ 
+         const char* path = g_getenv("WEBKIT_INSPECTOR_RESOURCES_PATH");
+diff --git a/Source/WTF/wtf/glib/RelocatedInstallPath.h b/Source/WTF/wtf/glib/RelocatedInstallPath.h
+new file mode 100644
+index 00000000..3488c5a3
+--- /dev/null
++++ b/Source/WTF/wtf/glib/RelocatedInstallPath.h
+@@ -0,0 +1,77 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <dlfcn.h>
++#include <glib.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wtf/Compiler.h>
++
++namespace WTF {
++
++// The directory of the shared library this code is linked into, as it was
++// loaded (symbolic links resolved), or null when that can't be found out.
++static inline const char* loadedLibraryDirectory()
++{
++    static char* directory = [] () -> char* {
++        Dl_info info;
++        if (!dladdr(reinterpret_cast<void*>(&loadedLibraryDirectory), &info) || !info.dli_fname || !*info.dli_fname)
++            return nullptr;
++        char* resolved = realpath(info.dli_fname, nullptr);
++        if (!resolved)
++            return nullptr;
++        char* result = g_path_get_dirname(resolved);
++        free(resolved);
++        return result;
++    }();
++    return directory;
++}
++
++// A path that was fixed at build time below the library's install directory,
++// moved to wherever the library was actually installed, so a whole engine
++// install can be copied to another place and keep working. installedLibDir is
++// the library's install directory at build time; path is a path below it.
++// Returns path moved below the directory the library was loaded from when it
++// exists there; otherwise path unchanged. The result is newly allocated.
++static inline char* relocatedInstallPath(const char* path, const char* installedLibDir)
++{
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++    size_t prefixLength = strlen(installedLibDir);
++    const char* loadedDirectory = loadedLibraryDirectory();
++    if (loadedDirectory && !strncmp(path, installedLibDir, prefixLength) && (path[prefixLength] == '/' || !path[prefixLength])) {
++        char* moved = g_strconcat(loadedDirectory, path + prefixLength, nullptr);
++        if (g_file_test(moved, G_FILE_TEST_EXISTS))
++            return moved;
++        g_free(moved);
++    }
++    return g_strdup(path);
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++}
++
++} // namespace WTF
++
++using WTF::relocatedInstallPath;
+diff --git a/Source/WebKit/CMakeLists.txt b/Source/WebKit/CMakeLists.txt
+index 75e40faa..585169a2 100644
+--- a/Source/WebKit/CMakeLists.txt
++++ b/Source/WebKit/CMakeLists.txt
+@@ -1719,6 +1719,16 @@ if (NOT USE_EXTENSIONKIT)
+     endif ()
+ endif ()
+ 
++# The helper processes install one level below the library and load the one
++# next to them, wherever the engine is installed.
++if (PORT STREQUAL "WPE" AND NOT USE_EXTENSIONKIT)
++    foreach (_process WebProcess NetworkProcess GPUProcess)
++        if (TARGET ${_process})
++            set_property(TARGET ${_process} PROPERTY INSTALL_RPATH "\$ORIGIN/..")
++        endif ()
++    endforeach ()
++endif ()
++
+ if (COMPILER_IS_GCC_OR_CLANG)
+     WEBKIT_ADD_TARGET_CXX_FLAGS(WebKit -Wno-unused-parameter)
+     if (NOT USE_EXTENSIONKIT)
+diff --git a/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp b/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
+index e2d99ba8..318064a3 100644
+--- a/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
++++ b/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp
+@@ -29,6 +29,8 @@
+ 
+ #include <glib.h>
+ #include <wtf/FileSystem.h>
++#include <wtf/glib/GUniquePtr.h>
++#include <wtf/glib/RelocatedInstallPath.h>
+ 
+ namespace WebKit {
+ 
+@@ -60,7 +62,9 @@ static String findWebKitProcess(const ASCIILiteral processName)
+     }
+ #endif
+ 
+-    return FileSystem::pathByAppendingComponent(FileSystem::stringFromFileSystemRepresentation(PKGLIBEXECDIR), processName);
++    // Next to the installed library, wherever the engine was installed.
++    static const GUniquePtr<char> execDirectory(relocatedInstallPath(PKGLIBEXECDIR, LIBDIR));
++    return FileSystem::pathByAppendingComponent(FileSystem::stringFromFileSystemRepresentation(execDirectory.get()), processName);
+ }
+ 
+ String executablePathOfWebProcess()
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
+index 4c8ee2e8..8a108ee6 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
+@@ -73,6 +73,7 @@
+ #include <wtf/RefPtr.h>
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/URLParser.h>
++#include <wtf/glib/RelocatedInstallPath.h>
+ #include <wtf/glib/GLibExtras.h>
+ #include <wtf/glib/GSpanExtras.h>
+ #include <wtf/glib/WTFGType.h>
+@@ -349,7 +350,9 @@ static UTF8CString injectedBundleDirectory()
+     if (bundleDirectory && g_file_test(bundleDirectory, G_FILE_TEST_IS_DIR))
+         return UTF8CString::unsafeFromUTF8(bundleDirectory);
+ 
+-    return PKGLIBDIR G_DIR_SEPARATOR_S "injected-bundle"_s G_DIR_SEPARATOR_S;
++    // Next to the installed library, wherever the engine was installed.
++    static const GUniquePtr<char> directory(relocatedInstallPath(PKGLIBDIR G_DIR_SEPARATOR_S "injected-bundle" G_DIR_SEPARATOR_S, LIBDIR));
++    return UTF8CString::unsafeFromUTF8(directory.get());
+ }
+ 
+ static void webkitWebContextGetProperty(GObject* object, guint propID, GValue* value, GParamSpec* paramSpec)
+diff --git a/Source/WebKit/WPEPlatform/CMakeLists.txt b/Source/WebKit/WPEPlatform/CMakeLists.txt
+index 2f694a8a..071b6b1b 100644
+--- a/Source/WebKit/WPEPlatform/CMakeLists.txt
++++ b/Source/WebKit/WPEPlatform/CMakeLists.txt
+@@ -2,6 +2,7 @@ set_property(DIRECTORY . PROPERTY FOLDER "WPEPlatform")
+ 
+ set(WPE_PLATFORM_MODULE_DIR ${LIB_INSTALL_DIR}/wpe-platform-${WPE_API_VERSION}/modules)
+ add_definitions(-DWPE_PLATFORM_MODULE_DIR="${WPE_PLATFORM_MODULE_DIR}")
++add_definitions(-DINSTALLED_LIBDIR="${LIB_INSTALL_DIR}")
+ 
+ file(MAKE_DIRECTORY ${WPEPlatform_DERIVED_SOURCES_DIR}/wpe)
+ 
+diff --git a/Source/WebKit/WPEPlatform/wpe/WPEExtensions.cpp b/Source/WebKit/WPEPlatform/wpe/WPEExtensions.cpp
+index b93182c8..0c37905b 100644
+--- a/Source/WebKit/WPEPlatform/wpe/WPEExtensions.cpp
++++ b/Source/WebKit/WPEPlatform/wpe/WPEExtensions.cpp
+@@ -31,6 +31,7 @@
+ #include <mutex>
+ #include <wtf/glib/GSpanExtras.h>
+ #include <wtf/glib/GUniquePtr.h>
++#include <wtf/glib/RelocatedInstallPath.h>
+ 
+ #if ENABLE(WPE_PLATFORM_DRM)
+ #include "wpe/drm/WPEDisplayDRM.h"
+@@ -67,7 +68,9 @@ void wpeEnsureExtensionPointsLoaded()
+                 g_io_modules_scan_all_in_directory_with_scope(path, scope);
+         }
+ 
+-        g_io_modules_scan_all_in_directory_with_scope(WPE_PLATFORM_MODULE_DIR, scope);
++        // Next to the installed library, wherever the engine was installed.
++        GUniquePtr<char> moduleDir(relocatedInstallPath(WPE_PLATFORM_MODULE_DIR, INSTALLED_LIBDIR));
++        g_io_modules_scan_all_in_directory_with_scope(moduleDir.get(), scope);
+         g_io_module_scope_free(scope);
+ 
+         // Initialize types of builtin extensions.

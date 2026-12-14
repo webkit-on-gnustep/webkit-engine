@@ -1,4 +1,6 @@
-# The WebKit checkout made by ./build.sh fetch
+# SRCROOT: the WebKit checkout (utils/build-script)
 /src/
-# Build output: images, build directories, SDKs
+# OBJROOT, SYMROOT, DSTROOT and archives (utils/build-script), images
 /out/
+# The staged SDK (gmake)
+/obj/

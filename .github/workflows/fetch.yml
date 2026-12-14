@@ -1,12 +1,12 @@
 # Checks that the pinned WebKit commit (sources.lock) can be fetched, the same
-# way ./build.sh fetch does it locally, and reports how long it takes and how
+# way utils/build-script --fetch-only does it locally, and reports how long it takes and how
 # big the checkout is. Runs on changes to the pin or the fetch scripts.
 name: Fetch WebKit
 
 on:
   pull_request:
     paths:
-      - 'build.sh'
+      - 'utils/build-script'
       - 'sources.lock'
       - 'scripts/fetch-source.sh'
       - 'scripts/sparse-checkout.list'
@@ -14,7 +14,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'build.sh'
+      - 'utils/build-script'
       - 'sources.lock'
       - 'scripts/fetch-source.sh'
       - 'scripts/sparse-checkout.list'
@@ -32,15 +32,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ./build.sh fetch
+      - name: utils/build-script --fetch-only
         run: |
           start=$(date +%s)
-          ./build.sh fetch
+          utils/build-script --fetch-only
           end=$(date +%s)
           echo "SECONDS_TAKEN=$((end - start))" >> "$GITHUB_ENV"
 
       - name: Run it again (should be a no-op)
-        run: ./build.sh fetch
+        run: utils/build-script --fetch-only
 
       - name: Report
         run: |

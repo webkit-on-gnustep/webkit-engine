@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Joseph Maloney
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# compile.sh <target> [minutes]: run ninja in out/build/<target>. Called by
-# ./build.sh build.
+# compile.sh <target> [minutes]: run ninja in OBJROOT (out/obj/<target>). Called by
+# utils/build-script.
 #
 # With a time limit, ninja is stopped after that many minutes and the script
 # exits 3. The build directory stays consistent, so running it again carries
@@ -20,7 +20,7 @@ say() { echo "compile: $*" >&2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 target=${1:?usage: compile.sh <target> [minutes]}
 minutes=${2:-}
-build=${BUILD_DIR:-$root/out/build/$target}
+build=${BUILD_DIR:-${OBJROOT:-$root/out/obj/$target}}
 [ -f "$build/build.ninja" ] || die "$build isn't configured"
 
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
