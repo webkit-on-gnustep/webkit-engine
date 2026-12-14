@@ -1,0 +1,77 @@
+#!/bin/sh
+# Copyright (C) 2026 Joseph Maloney
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# utils/build-script: build the engine and pack the portable engine SDK.
+# Shaped like Swift's utils/build-script, with Apple's build roots. Needs no
+# GNUstep; installing the SDK is gmake's job (see GNUmakefile). See
+# docs/BUILDING.md.
+#
+# Usage: utils/build-script [--preset NAME] [options]
+#   --preset NAME   a folder in targets/ (default: the only one)
+#   --fetch-only    check out the pinned WebKit commit and stop
+#   --archive       also install into DSTROOT, pack the SDK into
+#                   out/archives/ and check it (scripts/check-sdk.sh)
+#   --test          also show the packed SDK runs from wherever it's unpacked
+#                   (scripts/test-relocation.sh; needs a C compiler)
+#   --minutes N     stop compiling after N minutes (exit 3; run it again to
+#                   carry on)
+#   -h, --help      show this
+#
+# Roots (environment; Apple's names):
+#   SRCROOT   sources                          default src/
+#   OBJROOT   build files (CMake, ninja)       default out/obj/<preset>
+#   SYMROOT   debug symbols (reserved: builds  default out/sym/<preset>
+#             are Release without debug info)
+#   DSTROOT   the staged install; one new      default out/dst/<preset>
+#             folder per --archive run
+# Finished SDKs land in out/archives/ (ARCHIVES).
+
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+usage() { sed -n '10,28s/^# \{0,1\}//p' "$root/utils/build-script"; }
+die() { echo "build-script: $*" >&2; exit 2; }
+
+preset= fetch_only= archive= test= minutes=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--preset) preset=${2:?--preset needs a name}; shift 2 ;;
+	--fetch-only) fetch_only=1; shift ;;
+	--archive) archive=1; shift ;;
+	--test) test=1; archive=1; shift ;;
+	--minutes) minutes=${2:?--minutes needs a number}; shift 2 ;;
+	-h|--help) usage; exit 0 ;;
+	*) echo "build-script: unknown option '$1'" >&2; usage >&2; exit 2 ;;
+	esac
+done
+
+if [ -z "$preset" ]; then
+	set -- "$root"/targets/*/cmake.options
+	[ $# -eq 1 ] || die "more than one preset in targets/; pick one with --preset"
+	preset=$(basename "$(dirname "$1")")
+fi
+[ -f "$root/targets/$preset/cmake.options" ] || die "no preset '$preset' (see targets/)"
+
+export SRCROOT=${SRCROOT:-$root/src}
+export OBJROOT=${OBJROOT:-$root/out/obj/$preset}
+export SYMROOT=${SYMROOT:-$root/out/sym/$preset}
+export DSTROOT=${DSTROOT:-$root/out/dst/$preset}
+export ARCHIVES=${ARCHIVES:-$root/out/archives}
+export BUILD_DIR=$OBJROOT
+
+echo "build-script: preset $preset" >&2
+"$root/scripts/fetch-source.sh"
+[ -n "$fetch_only" ] && exit 0
+
+"$root/scripts/apply-patches.sh"
+"$root/scripts/configure.sh" "$preset"
+# shellcheck disable=SC2086
+"$root/scripts/compile.sh" "$preset" $minutes
+[ -n "$archive" ] || exit 0
+
+"$root/scripts/archive.sh" "$preset"
+sdk=$ARCHIVES/webkit-engine-$preset-latest.tar.zst
+"$root/scripts/check-sdk.sh" "$sdk"
+[ -n "$test" ] || exit 0
+"$root/scripts/test-relocation.sh" "$sdk"

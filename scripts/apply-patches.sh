@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # apply-patches.sh: apply patches/*.patch, in name order, to the
-# WebKit checkout (src/WebKit, or $WEBKIT_SRC). Called by ./build.sh build.
+# WebKit checkout (src/WebKit, or $WEBKIT_SRC). Called by utils/build-script.
 #
 # Safe to run any number of times: a patch that's already applied is skipped.
 # A patch that neither applies nor is already applied stops the build (the
@@ -18,8 +18,8 @@ die() { echo "patches: $*" >&2; exit 1; }
 say() { echo "patches: $*" >&2; }
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-src=${WEBKIT_SRC:-$root/src/WebKit}
-[ -d "$src/Source" ] || die "no WebKit checkout at $src (run ./build.sh fetch)"
+src=${WEBKIT_SRC:-${SRCROOT:-$root/src}/WebKit}
+[ -d "$src/Source" ] || die "no WebKit checkout at $src (run utils/build-script --fetch-only)"
 
 list=$(ls "$root"/patches/*.patch 2>/dev/null | sort) || true
 [ -n "$list" ] || { say "no patches"; exit 0; }

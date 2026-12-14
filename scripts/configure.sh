@@ -2,15 +2,15 @@
 # Copyright (C) 2026 Joseph Maloney
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# configure.sh <target>: run CMake for a target into out/build/<target>,
+# configure.sh <target>: run CMake for a target into OBJROOT (out/obj/<target>),
 # using targets/<target>/cmake.options and target.env. Called by
-# ./build.sh build.
+# utils/build-script.
 #
 # Runs CMake only when it's needed: the first time, or when cmake.options or
 # target.env changed since the last configure. CMake keeps settings in its
 # cache, so an option deleted from cmake.options keeps its old value in an
 # existing build directory; for a clean configure, use a new one:
-# BUILD_DIR=out/build/<new name> ./build.sh build.
+# OBJROOT=out/obj/<new name> utils/build-script.
 
 set -eu
 
@@ -23,9 +23,9 @@ tdir=$root/targets/$target
 [ -f "$tdir/cmake.options" ] || die "no targets/$target/cmake.options"
 [ -f "$tdir/target.env" ] || die "no targets/$target/target.env"
 
-src=${WEBKIT_SRC:-$root/src/WebKit}
-build=${BUILD_DIR:-$root/out/build/$target}
-[ -d "$src/Source" ] || die "no WebKit checkout at $src (run ./build.sh fetch)"
+src=${WEBKIT_SRC:-${SRCROOT:-$root/src}/WebKit}
+build=${BUILD_DIR:-${OBJROOT:-$root/out/obj/$target}}
+[ -d "$src/Source" ] || die "no WebKit checkout at $src (run utils/build-script --fetch-only)"
 
 # shellcheck disable=SC1090
 . "$tdir/target.env"
@@ -36,7 +36,7 @@ done
 # What this configure is made from; unchanged means nothing to do.
 stamp=$(cat "$tdir/cmake.options" "$tdir/target.env" | cksum)
 if [ -f "$build/build.ninja" ] && [ "$(cat "$build/.configure-stamp" 2>/dev/null)" = "$stamp" ]; then
-	say "out/build/$target is configured and up to date"
+	say "$build is configured and up to date"
 	exit 0
 fi
 
