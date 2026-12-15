@@ -11,6 +11,10 @@
 # cache, so an option deleted from cmake.options keeps its old value in an
 # existing build directory; for a clean configure, use a new one:
 # OBJROOT=out/obj/<new name> utils/build-script.
+#
+# A target whose target.env names a RUNTIME_PRESET builds against
+# webkit-runtime: scripts/fetch-runtime.sh fetches the sysroot and runtime
+# and writes the toolchain file CMake gets here.
 
 set -eu
 
@@ -33,8 +37,15 @@ for t in cmake ninja "$CC" "$CXX" pkg-config perl python3 ruby gperf unifdef; do
 	command -v "$t" >/dev/null 2>&1 || die "needs $t (see targets/$target/deps.list)"
 done
 
+tc=
+if [ -n "${RUNTIME_PRESET:-}" ]; then
+	tc=$("$root/scripts/fetch-runtime.sh" "$target")
+	# shellcheck disable=SC1091
+	. "$tc/env"
+fi
+
 # What this configure is made from; unchanged means nothing to do.
-stamp=$(cat "$tdir/cmake.options" "$tdir/target.env" | cksum)
+stamp=$(cat "$tdir/cmake.options" "$tdir/target.env" ${tc:+"$tc/toolchain.cmake"} | cksum)
 if [ -f "$build/build.ninja" ] && [ "$(cat "$build/.configure-stamp" 2>/dev/null)" = "$stamp" ]; then
 	say "$build is configured and up to date"
 	exit 0
@@ -46,6 +57,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 	case $line in ''|'#'*) continue ;; esac
 	set -- "$@" "$line"
 done <"$tdir/cmake.options"
+[ -z "$tc" ] || set -- "-DCMAKE_TOOLCHAIN_FILE=$tc/toolchain.cmake" "$@"
 
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 mkdir -p "$build"
