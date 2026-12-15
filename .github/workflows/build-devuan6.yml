@@ -50,9 +50,11 @@ permissions:
   contents: read
   packages: read
 
+# Engine builds share one concurrency group, queued rather than cancelled,
+# so only one runs at a time across workflows (build-linux.yml too).
 concurrency:
-  group: build-devuan6-${{ github.ref }}
-  cancel-in-progress: true
+  group: engine-build-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   TARGET: devuan6-amd64

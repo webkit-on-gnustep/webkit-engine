@@ -1,0 +1,134 @@
+# Builds the engine for the portable Linux amd64 target: against
+# webkit-runtime's Devuan 4 sysroot (glibc 2.31) and runtime instead of a
+# distribution's packages, in plain Debian 13 with build tools only
+# (targets/linux-amd64/deps.list). All the work is in utils/build-script, so
+# it runs the same way by hand.
+#
+# For now this builds and reports what the engine links; packing the runtime
+# into the SDK comes next.
+#
+# Engine builds share one concurrency group, queued rather than cancelled,
+# so only one runs at a time across workflows.
+name: Build engine (Linux amd64, portable)
+
+on:
+  pull_request:
+    paths:
+      - 'utils/**'
+      - 'scripts/**'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'targets/linux-amd64/**'
+      - '.github/workflows/build-linux.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'utils/**'
+      - 'scripts/**'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'targets/linux-amd64/**'
+      - '.github/workflows/build-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TARGET: linux-amd64
+
+jobs:
+  build:
+    name: engine (linux-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    container:
+      image: debian:13
+    env:
+      CCACHE_MAXSIZE: 6G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - name: Tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates
+
+      - uses: actions/checkout@v4
+
+      - name: Build host
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends $(sed 's/#.*//' "targets/$TARGET/deps.list")
+          . /etc/os-release
+          echo "$PRETTY_NAME, $(nproc) CPUs, $(awk '/^MemTotal/{printf "%d", $2/1048576}' /proc/meminfo) GB RAM"
+          df -h "$GITHUB_WORKSPACE"
+          clang --version | head -1
+          git config --global --add safe.directory '*'
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/out/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Fetch WebKit
+        run: utils/build-script --preset "$TARGET" --fetch-only
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ env.TARGET }}-
+
+      - name: Build
+        id: build
+        run: |
+          ccache -z > /dev/null
+          rc=0
+          utils/build-script --preset "$TARGET" --minutes 320 || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 3 ]; then
+            echo "::warning::Out of time before the build finished; re-run the job to carry on from ccache."
+          fi
+          exit "$rc"
+
+      - name: Save ccache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Report
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          . ./sources.lock
+          lib=out/obj/$TARGET/lib/libWPEWebKit-2.0.so
+          {
+            echo "### Engine build: $TARGET"
+            echo
+            echo "- WebKit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
+            echo "- Result: ${{ steps.build.outcome }} (exit ${{ steps.build.outputs.rc }})"
+            cat out/toolchains/$TARGET/current/RUNTIME-INFO 2>/dev/null | sed -n 's/^\(SYSROOT\|COMMIT\)=/- runtime \1: /p'
+            if [ -f "$lib" ]; then
+              echo "- libWPEWebKit-2.0.so: $(du -hL "$lib" | cut -f1)"
+              echo "- needs glibc $(readelf -VW "$lib" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n -u | tail -1)"
+              echo "- exported std:: symbols: $(nm -D --defined-only "$lib" | grep -c ' _ZN\?St\| _ZNKSt' || true)"
+              echo
+              echo "Linked libraries:"
+              echo
+              echo '```'
+              readelf -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
+              echo '```'
+            fi
+            echo "- Build directory: $(du -sh "out/obj/$TARGET" | cut -f1)"
+            echo
+            echo '```'
+            ccache -s
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
