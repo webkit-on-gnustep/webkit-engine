@@ -7,7 +7,9 @@
 #
 # Then it archives the SDK with the runtime bundled, checks it, and shows it
 # runs from two places on a system that has only the libraries the engine
-# leaves to the OS (no GLib, libsoup or GStreamer installed).
+# leaves to the OS (no GLib, libsoup or GStreamer installed), and that gmake
+# installs it into a GNUstep domain and uninstalls it cleanly. Pushes to main
+# then publish each target's SDK to the "continuous" release.
 #
 # Engine builds share one concurrency group, queued rather than cancelled,
 # and the targets build one after the other, so only one runs at a time.
@@ -117,6 +119,37 @@ jobs:
             libxkbcommon-dev
           utils/build-script --preset "$TARGET" --test
 
+      - name: gmake install and uninstall
+        run: |
+          # Test-only: Debian's gnustep-make (its "debian" layout), to install
+          # the SDK the way a GNUstep user would.
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends gnustep-make pkg-config clang
+          . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          scripts/test-gmake-install.sh LOCAL
+          scripts/test-gmake-install.sh USER
+
+      - name: Name the SDK for the release
+        run: |
+          mkdir -p out/upload
+          sdk=$(readlink -f "out/archives/webkit-engine-$TARGET-latest.tar.zst")
+          name=$(basename "$sdk" .tar.zst)
+          cp "$sdk" "out/upload/webkit-engine-$TARGET.tar.zst"
+          (cd out/upload && sha256sum "webkit-engine-$TARGET.tar.zst" > "webkit-engine-$TARGET.tar.zst.sha256")
+          for f in BUILD-INFO REQUIREMENTS RUNTIME-DEPENDS; do
+            cp "out/archives/$name.$f" "out/upload/webkit-engine-$TARGET.$f"
+          done
+          ls -l out/upload
+
+      - name: Upload the SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: out/upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Save ccache
         if: always() && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v4
@@ -157,3 +190,27 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
+
+  # main only: replace each target's files on the "continuous" release, once
+  # every target has built and passed.
+  publish:
+    name: Publish to the continuous release
+    needs: [build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-linux-*
+          path: sdk
+          merge-multiple: true
+      - name: Publish
+        run: scripts/publish-continuous.sh sdk

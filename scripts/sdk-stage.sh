@@ -32,7 +32,9 @@ die() { echo "webkit-engine: $*" >&2; exit 1; }
 # The SDK platforms that exist, as "name: who it's for".
 supported() {
 	cat <<'EOF'
-  devuan6-amd64: Devuan 6 and Debian 13, amd64
+  linux-amd64: Linux with glibc 2.31 or newer, amd64
+  linux-arm64: Linux with glibc 2.31 or newer, arm64
+  devuan6-amd64: Devuan 6 and Debian 13, amd64 (WEBKIT_ENGINE_PLATFORM=devuan6-amd64)
 EOF
 }
 
@@ -68,9 +70,12 @@ Linux)
 	fi
 	describe="${pretty:-Linux} ($arch)"
 	[ "$libc" = glibc ] || unsupported "$describe without glibc"
+	# One portable SDK per architecture, for any glibc Linux; the SDK's
+	# REQUIREMENTS say which glibc it needs (checked below). The
+	# distribution-built devuan6-amd64 SDK is still there to choose.
 	platform=
-	case $id:${version_id%%.*}:$arch in
-	devuan:6:amd64|debian:13:amd64) platform=devuan6-amd64 ;;
+	case $arch in
+	amd64|arm64) platform=linux-$arch ;;
 	esac
 	;;
 FreeBSD|NextBSD)

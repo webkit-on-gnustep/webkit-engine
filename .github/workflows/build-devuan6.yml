@@ -117,6 +117,9 @@ jobs:
         run: utils/build-script --preset "$TARGET" --test
 
       - name: gmake install into GNUstep domains
+        env:
+          # gmake picks linux-amd64 on any glibc Linux; this one is chosen.
+          WEBKIT_ENGINE_PLATFORM: devuan6-amd64
         run: |
           # Test-only: Debian's gnustep-make (its "debian" layout), to install
           # the SDK the way a GNUstep user would.
@@ -254,24 +257,8 @@ jobs:
         with:
           name: sdk-${{ env.TARGET }}
           path: sdk
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
       - name: Publish
-        run: |
-          tag=continuous
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null
-          else
-            gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-              --title "Engine SDK (continuous)" --notes "Built from main."
-          fi
-          gh release upload "$tag" --clobber sdk/*
-          {
-            echo "The engine SDK, built from \`main\` at $GITHUB_SHA."
-            echo "Each target's files are replaced when main changes; install one with the GNUmakefile (gmake && gmake install); see docs/SDK.md."
-            echo
-            echo "**$TARGET**"
-            echo
-            echo '```'
-            sed '/^#/d' sdk/webkit-engine-$TARGET.BUILD-INFO
-            echo '```'
-          } > notes.md
-          gh release edit "$tag" --notes-file notes.md
+        run: scripts/publish-continuous.sh sdk
