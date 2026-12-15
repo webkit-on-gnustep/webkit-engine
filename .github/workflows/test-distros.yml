@@ -1,0 +1,91 @@
+# Runs a portable SDK on plain containers of several glibc distributions,
+# from the oldest glibc we support (2.31, Ubuntu 20.04) to rolling ones
+# (Debian 11 is left out: past its end of life, its packages have moved to
+# archive.debian.org): installs only what the SDK leaves to the OS
+# (scripts/install-test-deps.sh), then scripts/test-relocation.sh loads a page
+# from two places and, with LOAD_URL, a real https page, which checks TLS
+# against that distribution's CA certificates.
+#
+# build-linux.yml calls it with the SDKs it just built (artifacts sdk-<target>),
+# before publishing; by hand it tests the ones on the "continuous" release.
+name: Test SDK on distributions
+
+on:
+  workflow_call:
+    inputs:
+      from-artifacts:
+        description: Test the sdk-<target> artifacts of the calling run
+        type: boolean
+        default: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.target }} on ${{ matrix.image }}
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:20.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:22.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:24.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'debian:12' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'debian:13' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'fedora:42' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'archlinux:latest' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ghcr.io/void-linux/void-glibc:latest' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'ubuntu:20.04' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'debian:13' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'fedora:42' }
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      LOAD_URL: https://example.com/
+    steps:
+      # Actions run on the runner's Node, which needs libstdc++; Void's base
+      # image has none, nor tar for checkout's download. A run step doesn't
+      # need Node.
+      - name: Let the image run actions
+        shell: sh
+        run: |
+          if command -v xbps-install >/dev/null; then
+            xbps-install -Syu xbps && xbps-install -Sy libstdc++ tar gzip
+          fi
+
+      # Without git in the image, checkout downloads the commit instead.
+      - uses: actions/checkout@v4
+
+      - name: Packages the SDK leaves to the OS
+        shell: sh
+        run: sh scripts/install-test-deps.sh
+
+      - name: The SDK from this run
+        if: inputs.from-artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-${{ matrix.target }}
+          path: sdk
+
+      - name: The SDK on the continuous release
+        if: ${{ !inputs.from-artifacts }}
+        shell: sh
+        run: |
+          set -eu
+          base=https://github.com/${{ github.repository }}/releases/download/continuous
+          mkdir -p sdk
+          curl -fsSL -o "sdk/webkit-engine-$TARGET.tar.zst" "$base/webkit-engine-$TARGET.tar.zst"
+          curl -fsSL -o "sdk/webkit-engine-$TARGET.tar.zst.sha256" "$base/webkit-engine-$TARGET.tar.zst.sha256"
+
+      - name: Check its checksum
+        shell: sh
+        run: cd sdk && sha256sum -c "webkit-engine-$TARGET.tar.zst.sha256"
+
+      - name: Load a page from two places, then an https page
+        shell: sh
+        run: scripts/test-relocation.sh "sdk/webkit-engine-$TARGET.tar.zst"

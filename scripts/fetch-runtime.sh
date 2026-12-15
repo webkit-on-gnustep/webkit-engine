@@ -26,6 +26,7 @@
 # WebKit's own Find modules pick up without their dependencies (libwebp needs
 # libsharpyuv) are added to every link from the runtime; lld only takes an
 # archive member something needs, so other links are unaffected.
+# libatomic is linked statically from the sysroot (see below).
 
 set -eu
 
@@ -91,7 +92,16 @@ libcxx=$dir/libcxx
 hidden=$( (cd "$sysroot$prefix/lib" && ls ./*.a) | sed 's|^\./||' | tr '\n' ':')libc++.a
 pcdirs="$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/lib/$TRIPLE/pkgconfig:$sysroot/usr/share/pkgconfig:$sysroot/usr/lib/pkgconfig"
 defs="-DEGL_NO_X11 -DMESA_EGL_NO_X11_HEADERS"
-ld="-fuse-ld=lld -L$libcxx/lib -Wl,--exclude-libs=$hidden"
+# libatomic (WebKit needs it for 16-byte compare-and-swap): the sysroot's
+# static one, hidden, so the engine doesn't need libatomic.so.1 from the OS,
+# which many distributions don't install. A folder holding only the .a
+# makes -latomic pick it.
+static=$dir/static-libs
+atomic=$(ls "$sysroot"/usr/lib/gcc/"$TRIPLE"/*/libatomic.a 2>/dev/null | tail -1)
+[ -n "$atomic" ] || die "no libatomic.a in the sysroot (libgcc-*-dev)"
+mkdir -p "$static"
+ln -sfn "$atomic" "$static/libatomic.a"
+ld="-fuse-ld=lld -L$static -L$libcxx/lib -Wl,--exclude-libs=$hidden:libatomic.a"
 
 cat >"$dir/toolchain.cmake" <<EOF
 # Written by scripts/fetch-runtime.sh for $target.

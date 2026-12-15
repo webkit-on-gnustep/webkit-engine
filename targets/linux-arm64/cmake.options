@@ -8,6 +8,9 @@
 # The port and build type
 -DPORT=WPE
 -DCMAKE_BUILD_TYPE=Release
+# No DT_RELR: glibc's loader only understands it from 2.36, and the SDK
+# runs on 2.31.
+-DLD_PACK_RELATIVE_RELOCS=OFF
 
 # Linker: lld. WebKit only picks it by itself for LTO and developer builds.
 

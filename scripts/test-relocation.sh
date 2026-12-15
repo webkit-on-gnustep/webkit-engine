@@ -9,6 +9,8 @@
 # The configure prefix (/__webkit_engine__) doesn't exist, so nothing can
 # fall back to it unnoticed.
 #
+# LOAD_URL=<url> also loads that page from the first copy (see the end).
+#
 # Needs: a C compiler (cc or clang), pkg-config, tar, zstd, and the
 # headers of what the SDK leaves to the OS: GLib for an SDK without a
 # bundled runtime; xkbcommon (libxkbcommon-dev) for every SDK.
@@ -104,3 +106,15 @@ for copy in "$a" "$b"; do
 done
 [ "$failed" = 0 ] || exit 1
 echo "relocation: the engine ran from both places"
+
+# LOAD_URL: also load a real page from the first copy, over the network.
+# With an https URL that checks TLS and this system's CA certificates.
+if [ -n "${LOAD_URL:-}" ]; then
+	ldpath=$a/Libraries
+	[ -d "$a/Libraries/wpe-webkit-2.0/runtime" ] && ldpath=$ldpath:$a/Libraries/wpe-webkit-2.0/runtime
+	echo "relocation: loading $LOAD_URL"
+	out=$(LD_LIBRARY_PATH=$ldpath "$base/load-page" "$LOAD_URL" 2>&1) || true
+	printf '%s\n' "$out" | sed 's/^/  /'
+	printf '%s\n' "$out" | grep -qx 'load-page: ok' || { echo "relocation: FAIL: $LOAD_URL didn't load"; exit 1; }
+	echo "relocation: $LOAD_URL loaded"
+fi

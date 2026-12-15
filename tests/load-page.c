@@ -2,11 +2,14 @@
  * Copyright (C) 2026 Joseph Maloney
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * load-page: load a page with the engine's headless platform and check it
- * ran (its title arrives and a script runs in it), then list where the
+ * load-page [URL]: load a page with the engine's headless platform and check
+ * it ran (its title arrives and a script runs in it), then list where the
  * helper processes it started live. Used by scripts/test-relocation.sh and
  * scripts/test-gmake-install.sh to show an unpacked or installed engine
  * works from wherever it is. Exit 0 when both happened.
+ *
+ * With a URL it loads that instead, and any title will do: with an https
+ * URL this checks TLS works, including this system's CA certificates.
  */
 
 #include <wpe/webkit.h>
@@ -20,6 +23,7 @@
 static GMainLoop *loop;
 static int loaded;
 static int titled;
+static const char *url;
 
 static void
 finish_if_done(void)
@@ -71,7 +75,7 @@ title_changed(GObject *object, GParamSpec *pspec, gpointer data)
 	const char *title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(object));
 
 	(void)pspec; (void)data;
-	if (title && strcmp(title, "relocated") == 0) {
+	if (title && (url ? title[0] != '\0' : strcmp(title, "relocated") == 0)) {
 		printf("load-page: title \"%s\"\n", title);
 		titled = 1;
 		finish_if_done();
@@ -83,6 +87,17 @@ load_failed(WebKitWebView *view, WebKitLoadEvent event, char *uri, GError *error
 {
 	(void)view; (void)event; (void)uri; (void)data;
 	fprintf(stderr, "load-page: load failed: %s\n", error ? error->message : "unknown error");
+	g_main_loop_quit(loop);
+	return TRUE;
+}
+
+static gboolean
+tls_failed(WebKitWebView *view, char *failing_uri, GTlsCertificate *certificate,
+    GTlsCertificateFlags errors, gpointer data)
+{
+	(void)view; (void)certificate; (void)data;
+	fprintf(stderr, "load-page: TLS error for %s (flags 0x%x)\n", failing_uri,
+	    (unsigned)errors);
 	g_main_loop_quit(loop);
 	return TRUE;
 }
@@ -140,7 +155,7 @@ list_helpers(void)
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
 	GError *error = NULL;
 	WPEDisplay *display;
@@ -155,11 +170,16 @@ main(void)
 	g_signal_connect(view, "load-changed", G_CALLBACK(load_changed), NULL);
 	g_signal_connect(view, "notify::title", G_CALLBACK(title_changed), NULL);
 	g_signal_connect(view, "load-failed", G_CALLBACK(load_failed), NULL);
+	g_signal_connect(view, "load-failed-with-tls-errors", G_CALLBACK(tls_failed), NULL);
 	g_signal_connect(view, "web-process-terminated", G_CALLBACK(process_terminated), NULL);
 
 	loop = g_main_loop_new(NULL, FALSE);
 	g_timeout_add_seconds(90, timed_out, NULL);
-	webkit_web_view_load_html(view, "<title>relocated</title><p>The engine runs from here.</p>", NULL);
+	url = argc > 1 ? argv[1] : NULL;
+	if (url)
+		webkit_web_view_load_uri(view, url);
+	else
+		webkit_web_view_load_html(view, "<title>relocated</title><p>The engine runs from here.</p>", NULL);
 	g_main_loop_run(loop);
 
 	list_helpers();

@@ -195,6 +195,18 @@ external=$(comm -23 "$needed" "$own")
 libc_min=$(while IFS= read -r f; do readelf -VW "$f"; done <"$elfs" |
 	grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -t. -k1,1n -k2,2n -k3,3n -u | tail -1)
 [ -n "$libc_min" ] || die "found no glibc symbol versions in the engine"
+# DT_RELR (packed relative relocations) needs glibc 2.36's loader, which
+# says so with this version rather than a symbol's.
+if while IFS= read -r f; do readelf -VW "$f"; done <"$elfs" | grep -q 'GLIBC_ABI_DT_RELR'; then
+	version_ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n | head -1)" = "$2" ]; }
+	version_ge "$libc_min" 2.36 || libc_min=2.36
+fi
+# A portable target names the oldest glibc it promises (target.env): an
+# engine that needs more is a build mistake, not a new requirement.
+if [ -n "${GLIBC_BASELINE:-}" ] &&
+    [ "$(printf '%s\n%s\n' "$libc_min" "$GLIBC_BASELINE" | sort -t. -k1,1n -k2,2n | tail -1)" != "$GLIBC_BASELINE" ]; then
+	die "the engine needs glibc $libc_min, newer than this target's baseline $GLIBC_BASELINE"
+fi
 
 owner() {	# owner <path>: the package that installed it, or nothing
 	for p in "$1" "/usr$1" "$(readlink -f "$1")"; do
