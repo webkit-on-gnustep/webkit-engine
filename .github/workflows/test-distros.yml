@@ -1,0 +1,75 @@
+# Runs the portable SDKs published on "continuous" on plain containers of
+# several glibc distributions, from the oldest glibc we support (2.31,
+# Ubuntu 20.04) to rolling ones: installs only what the SDK leaves to the OS
+# (scripts/install-test-deps.sh), then scripts/test-relocation.sh loads a page
+# from two places and, with LOAD_URL, a real https page, which checks TLS
+# against that distribution's CA certificates.
+#
+# No engine build: it downloads the SDK, so it runs on its own after each
+# portable build on main, by hand, and for changes to the test itself.
+name: Test SDK on distributions
+
+on:
+  workflow_run:
+    workflows: ["Build engine (Linux, portable)"]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - 'scripts/test-relocation.sh'
+      - 'scripts/install-test-deps.sh'
+      - 'tests/load-page.c'
+      - '.github/workflows/test-distros.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.target }} on ${{ matrix.image }}
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:20.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:22.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ubuntu:24.04' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'debian:11' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'debian:12' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'debian:13' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'fedora:42' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'archlinux:latest' }
+          - { target: linux-amd64, runner: ubuntu-24.04, image: 'ghcr.io/void-linux/void-glibc:latest' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'ubuntu:20.04' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'debian:13' }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, image: 'fedora:42' }
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      LOAD_URL: https://example.com/
+    steps:
+      # Without git in the image, checkout downloads the commit instead.
+      - uses: actions/checkout@v4
+
+      - name: Packages the SDK leaves to the OS
+        shell: sh
+        run: sh scripts/install-test-deps.sh
+
+      - name: Download the SDK
+        shell: sh
+        run: |
+          set -eu
+          base=https://github.com/${{ github.repository }}/releases/download/continuous
+          mkdir -p sdk
+          curl -fsSL -o "sdk/webkit-engine-$TARGET.tar.zst" "$base/webkit-engine-$TARGET.tar.zst"
+          curl -fsSL -o "sdk/webkit-engine-$TARGET.tar.zst.sha256" "$base/webkit-engine-$TARGET.tar.zst.sha256"
+          (cd sdk && sha256sum -c "webkit-engine-$TARGET.tar.zst.sha256")
+
+      - name: Load a page from two places, then an https page
+        shell: sh
+        run: scripts/test-relocation.sh "sdk/webkit-engine-$TARGET.tar.zst"
