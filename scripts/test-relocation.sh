@@ -65,23 +65,27 @@ for copy in "$a" "$b"; do
 	if ! printf '%s\n' "$out" | grep -qx 'load-page: ok'; then
 		echo "relocation: FAIL: no page loaded from $copy"
 		failed=1
-		# Once, with gdb if there is one: run it again following every
-		# process it starts, and print the backtraces of the one that stops
-		# on a fatal signal. JavaScriptCore's own signals pass through.
-		if [ -z "${debugged:-}" ] && command -v gdb >/dev/null 2>&1; then
+		# Once: run it again with tests/crash-report.c preloaded, which
+		# prints each crashing process's stack as library + offset, and name
+		# the functions with llvm-symbolizer and the build's unstripped
+		# libraries (OBJROOT, set by utils/build-script) where there are any.
+		if [ -z "${debugged:-}" ] && "$cc" -shared -fPIC -o "$base/crash-report.so" \
+		    "$root/tests/crash-report.c" 2>/dev/null; then
 			debugged=1
-			echo "relocation: running it again under gdb"
-			# The SDK's libraries are stripped: load the build's own
-			# unstripped ones instead (OBJROOT, set by utils/build-script);
-			# LD_LIBRARY_PATH comes before the RUNPATH that finds the copy's.
-			gdbpath=$ldpath
-			[ -d "${OBJROOT:-}/lib" ] && gdbpath=$OBJROOT/lib:$ldpath
-			LD_LIBRARY_PATH=$gdbpath gdb -q -batch -nx \
-				-ex 'set pagination off' -ex 'set detach-on-fork off' \
-				-ex 'set follow-fork-mode parent' -ex 'set schedule-multiple on' \
-				-ex 'handle SIGUSR1 SIGUSR2 SIGPIPE SIGCHLD SIG32 SIG33 SIG34 SIG35 SIGPWR SIGXCPU nostop noprint pass' \
-				-ex run -ex 'info inferiors' -ex 'bt 40' -ex 'info sharedlibrary WPEWebKit' -ex 'thread apply all bt 25' \
-				--args "$base/load-page" 2>&1 | sed 's/^/  gdb: /' | head -300 || true
+			echo "relocation: running it again to see where it stops"
+			LD_PRELOAD=$base/crash-report.so LD_LIBRARY_PATH=$ldpath "$base/load-page" 2>&1 |
+				grep '^crash-report: ' >"$base/crash.txt" || true
+			sym=$(command -v llvm-symbolizer || true)
+			while read -r _ pid lib off; do
+				fn=
+				case $lib in
+				signal) echo "  process $pid: signal $off"; continue ;;
+				*/*) obj=${OBJROOT:-/nonexistent}/lib/$(basename "$lib")
+				     [ -f "$obj" ] || obj=$(readlink -f "$lib")
+				     [ -n "$sym" ] && fn=$("$sym" --obj="$obj" -f -C --no-inlines "$off" 2>/dev/null | head -1) ;;
+				esac
+				echo "  process $pid: $(basename "$lib") $off ${fn:-}"
+			done <"$base/crash.txt"
 		fi
 		continue
 	fi
