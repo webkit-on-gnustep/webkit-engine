@@ -5,9 +5,14 @@ pinned commit with our patches, as a portable tarball that names no install
 location. It has no GNUstep in it. `webkit-framework` (WebKit.framework)
 builds against it once it's installed into a GNUstep domain.
 
-Today there is one SDK, `devuan6-amd64`, for Devuan 6 and Debian 13 on
-amd64. One Linux SDK per architecture (any glibc Linux) and one FreeBSD/NextBSD
-SDK per architecture follow with `webkit-runtime`.
+There's one portable SDK per architecture for Linux, `linux-amd64` and
+`linux-arm64`, for any distribution with glibc 2.31 or newer: it carries
+its own GLib, libsoup, GStreamer and FFmpeg from `webkit-runtime` and leaves
+only graphics, X11, fonts, sound and libc to the system. gmake picks it on
+any glibc Linux. The older `devuan6-amd64` SDK, built against Devuan 6's own
+packages, is still published; choose it with
+`WEBKIT_ENGINE_PLATFORM=devuan6-amd64`. One FreeBSD/NextBSD SDK per
+architecture follows (phase 3).
 
 ## Installing it: gmake
 
