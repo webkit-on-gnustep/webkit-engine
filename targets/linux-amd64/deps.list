@@ -26,3 +26,4 @@ gperf                 # perfect-hash tables
 unifdef               # strips #if blocks from installed headers
 nasm                  # libwebrtc's and BoringSSL's assembly
 libglib2.0-dev-bin    # glib-compile-resources for this machine (the runtime's is for the target)
+patchelf              # the SDK's RUNPATHs to its bundled runtime

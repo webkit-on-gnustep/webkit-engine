@@ -9,7 +9,9 @@
 # The configure prefix (/__webkit_engine__) doesn't exist, so nothing can
 # fall back to it unnoticed.
 #
-# Needs: a C compiler (cc or clang), pkg-config, GLib's headers, tar, zstd.
+# Needs: a C compiler (cc or clang), pkg-config, tar, zstd, and the
+# headers of what the SDK leaves to the OS: GLib for an SDK without a
+# bundled runtime; xkbcommon (libxkbcommon-dev) for every SDK.
 # Runs in the build image. Unpacks under $TMPDIR; nothing is deleted.
 
 set -eu
@@ -54,11 +56,37 @@ flags=$(PKG_CONFIG_PATH=$pcdir pkg-config --cflags --libs $modules) ||
 failed=0
 for copy in "$a" "$b"; do
 	echo "relocation: running from $copy"
-	out=$(LD_LIBRARY_PATH=$copy/Libraries "$base/load-page" 2>&1) || true
+	# An engine with a bundled runtime: the program's own GLib must be that
+	# copy's too (LD_LIBRARY_PATH comes before the RUNPATH it was linked with).
+	ldpath=$copy/Libraries
+	[ -d "$copy/Libraries/wpe-webkit-2.0/runtime" ] && ldpath=$ldpath:$copy/Libraries/wpe-webkit-2.0/runtime
+	out=$(LD_LIBRARY_PATH=$ldpath "$base/load-page" 2>&1) || true
 	printf '%s\n' "$out" | sed 's/^/  /'
 	if ! printf '%s\n' "$out" | grep -qx 'load-page: ok'; then
 		echo "relocation: FAIL: no page loaded from $copy"
 		failed=1
+		# Once: run it again with tests/crash-report.c preloaded, which
+		# prints each crashing process's stack as library + offset, and name
+		# the functions with llvm-symbolizer and the build's unstripped
+		# libraries (OBJROOT, set by utils/build-script) where there are any.
+		if [ -z "${debugged:-}" ] && "$cc" -shared -fPIC -o "$base/crash-report.so" \
+		    "$root/tests/crash-report.c" 2>/dev/null; then
+			debugged=1
+			echo "relocation: running it again to see where it stops"
+			LD_PRELOAD=$base/crash-report.so LD_LIBRARY_PATH=$ldpath "$base/load-page" 2>&1 |
+				grep '^crash-report: ' >"$base/crash.txt" || true
+			sym=$(command -v llvm-symbolizer || true)
+			while read -r _ pid lib off; do
+				fn=
+				case $lib in
+				signal) echo "  process $pid: signal $off"; continue ;;
+				*/*) obj=${OBJROOT:-/nonexistent}/lib/$(basename "$lib")
+				     [ -f "$obj" ] || obj=$(readlink -f "$lib")
+				     [ -n "$sym" ] && fn=$("$sym" --obj="$obj" -f -C --no-inlines "$off" 2>/dev/null | head -1) ;;
+				esac
+				echo "  process $pid: $(basename "$lib") $off ${fn:-}"
+			done <"$base/crash.txt"
+		fi
 		continue
 	fi
 	helpers=$(printf '%s\n' "$out" | sed -n 's/^load-page: helper //p')

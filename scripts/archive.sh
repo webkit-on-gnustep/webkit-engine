@@ -13,6 +13,14 @@
 #    DEPENDS (the Devuan packages behind them), NOTICE.md, LICENSES/.
 # 3. MANIFEST (every file), then <name>.tar.zst in ARCHIVES with its .sha256.
 #
+# A preset built against webkit-runtime (RUNTIME_PRESET in target.env) also
+# carries the runtime's shared libraries, GIO modules, GStreamer plugins and
+# plugin scanner in Libraries/wpe-webkit-2.0/runtime/, and every other ELF
+# file gets a RUNPATH relative to $ORIGIN that reaches Libraries/ and that
+# folder (patch 0003 points GIO and GStreamer at their modules there). Its
+# requirements are the libraries left to the OS, checked against the sysroot
+# it was built with rather than this machine's packages.
+#
 # Environment (utils/build-script sets them): BUILD_DIR (OBJROOT), DSTROOT,
 # ARCHIVES, WEBKIT_SRC. Each run stages into a new DSTROOT/<date-time>/;
 # nothing is deleted.
@@ -33,13 +41,17 @@ archives=${ARCHIVES:-$root/out/archives}
 placeholder=/__webkit_engine__
 [ -f "$build/build.ninja" ] || die "$build isn't built (run utils/build-script --preset $preset)"
 
-for t in cmake ninja readelf ldconfig dpkg tar zstd sha256sum; do
+# shellcheck disable=SC1090
+. "$tdir/target.env"
+if [ -n "${RUNTIME_PRESET:-}" ]; then
+	tools="cmake ninja readelf patchelf llvm-strip tar zstd sha256sum"
+else
+	tools="cmake ninja readelf ldconfig dpkg tar zstd sha256sum"
+fi
+for t in $tools; do
 	command -v "$t" >/dev/null 2>&1 || [ -x "/sbin/$t" ] || die "needs $t"
 done
 ldconfig=$(command -v ldconfig || echo /sbin/ldconfig)
-
-# shellcheck disable=SC1090
-. "$tdir/target.env"
 # shellcheck disable=SC1091
 . "$root/sources.lock"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -81,6 +93,87 @@ mv "$tree" "$sdk"
 docs=$sdk/Documentation
 mkdir -p "$docs/LICENSES"
 
+# 1b. The bundled runtime, and RUNPATHs that find it.
+if [ -n "${RUNTIME_PRESET:-}" ]; then
+	tc=$(cd "${OUTROOT:-$root/out}/toolchains/$preset/current" 2>/dev/null && pwd -P) ||
+		die "no toolchain for $preset (scripts/fetch-runtime.sh)"
+	rt=$tc/sysroot/opt/webkit-runtime
+	bundle=$sdk/Libraries/wpe-webkit-2.0/runtime
+	say "bundling the runtime ($(sed -n 's/^COMMIT=//p' "$tc/RUNTIME-INFO" | cut -c1-10)) into Libraries/wpe-webkit-2.0/runtime"
+	mkdir -p "$bundle/gio/modules" "$bundle/gstreamer-1.0" "$bundle/libexec"
+	# Shared libraries with their soname links; static archives stay behind.
+	(cd "$rt/lib" && find . -maxdepth 1 -name 'lib*.so*' \( -type f -o -type l \) | sed 's#^\./##' | tar -cf - -T -) |
+		tar -C "$bundle" -xf -
+	cp "$rt"/lib/gio/modules/*.so "$bundle/gio/modules/"
+	cp "$rt"/lib/gstreamer-1.0/*.so "$bundle/gstreamer-1.0/"
+	cp "$rt/libexec/gstreamer-1.0/gst-plugin-scanner" "$bundle/libexec/"
+	find "$bundle" -type f | while IFS= read -r f; do
+		readelf -h "$f" >/dev/null 2>&1 && llvm-strip --strip-unneeded "$f"
+	done
+	cp "$tc/RUNTIME-INFO" "$docs/RUNTIME-INFO"
+	# The headers of the libraries the engine's API passes (GLib, GIO,
+	# libsoup), matching the bundled ones, for programs built against it.
+	mkdir -p "$sdk/Headers/webkit-runtime" "$bundle/glib-2.0"
+	for h in glib-2.0 gio-unix-2.0 libsoup-3.0; do
+		cp -R "$rt/include/$h" "$sdk/Headers/webkit-runtime/"
+	done
+	cp -R "$rt/lib/glib-2.0/include" "$bundle/glib-2.0/"
+	# The engine's .pc files take those from the bundle instead of requiring
+	# the OS's glib-2.0, gio-2.0, gobject-2.0 and libsoup-3.0: no GLib .pc goes
+	# into a domain's pkgconfig, where it would shadow the OS's for other
+	# software. Programs linked against it also get a RUNPATH to the bundle.
+	for pc in "$sdk"/Libraries/pkgconfig/wpe-*.pc; do
+		awk '
+		function bundled(m) { return m ~ /^(glib-2\.0|gobject-2\.0|gio-2\.0|gio-unix-2\.0|gmodule-2\.0|libsoup-3\.0)$/ }
+		/^Requires(\.private)?:/ {
+			split($0, kv, ":"); n = split(kv[2], m, /[ ,]+/); keep = ""
+			for (i = 1; i <= n; i++) {
+				if (m[i] == "") continue
+				if (bundled(m[i])) { took[m[i]] = 1; any = 1 } else keep = keep " " m[i]
+			}
+			print kv[1] ":" keep; next
+		}
+		/^Libs:/ { libs = $0; next }
+		/^Cflags:/ { cflags = $0; next }
+		{ print }
+		END {
+			if (any) {
+				print "runtimedir=${libdir}/wpe-webkit-2.0/runtime"
+				c = " -I${includedir}/webkit-runtime/glib-2.0 -I${runtimedir}/glib-2.0/include"
+				l = " -L${runtimedir} -Wl,-rpath,${runtimedir}"
+				if (took["gio-unix-2.0"]) c = c " -I${includedir}/webkit-runtime/gio-unix-2.0"
+				if (took["libsoup-3.0"]) { c = c " -I${includedir}/webkit-runtime/libsoup-3.0"; l = l " -lsoup-3.0" }
+				if (took["gio-2.0"] || took["gio-unix-2.0"] || took["libsoup-3.0"]) l = l " -lgio-2.0"
+				if (took["gmodule-2.0"]) l = l " -lgmodule-2.0"
+				l = l " -lgobject-2.0 -lglib-2.0"
+				if (libs == "") libs = "Libs:"; if (cflags == "") cflags = "Cflags:"
+				libs = libs l; cflags = cflags c
+			}
+			if (libs != "") print libs; if (cflags != "") print cflags
+		}' "$pc" >"$pc.new"
+		mv "$pc.new" "$pc"
+	done
+	# WPE Platform's public headers include <xkbcommon/xkbcommon.h>, which the
+	# OS provides (libxkbcommon0, and its -dev package to build against).
+	# WebKit's .pc doesn't say so; require it, so pkg-config names what's
+	# missing instead of the compiler failing on the header.
+	pc=$sdk/Libraries/pkgconfig/wpe-platform-2.0.pc
+	if grep -rqs '#include <xkbcommon/' "$sdk/Headers" && [ -f "$pc" ] &&
+	    ! grep -q '^Requires:.*xkbcommon' "$pc"; then
+		sed 's/^Requires:\(.*\)$/Requires:\1 xkbcommon/' "$pc" >"$pc.new"
+		grep -q '^Requires:' "$pc.new" || echo 'Requires: xkbcommon' >>"$pc.new"
+		mv "$pc.new" "$pc"
+	fi
+	# Every other ELF file: up to Libraries/, and from there to the runtime.
+	find "$sdk/Libraries" -type f ! -path "$bundle/*" | while IFS= read -r f; do
+		readelf -d "$f" 2>/dev/null | grep -q '(NEEDED)' || continue
+		rel=${f#"$sdk/Libraries/"}
+		up=$(dirname "$rel" | awk -F/ '$0 == "." { print ""; next } { s = ""; for (i = 1; i <= NF; i++) s = s "/.."; print s }')
+		patchelf --set-rpath "\$ORIGIN$up:\$ORIGIN$up/wpe-webkit-2.0/runtime" "$f" ||
+			die "patchelf failed on $rel"
+	done
+fi
+
 # The ELF files, one per line.
 elfs=$work/elf.list
 find "$sdk" -type f | sort | while IFS= read -r f; do
@@ -112,6 +205,17 @@ owner() {	# owner <path>: the package that installed it, or nothing
 pairs=$work/linked.pairs
 : >"$pairs"
 for so in $external; do
+	if [ -n "${RUNTIME_PRESET:-}" ]; then
+		# Left to the OS: it has to be in the sysroot the engine was built
+		# against, or the build picked up something from this machine.
+		found=
+		for d in lib/"$TRIPLE" usr/lib/"$TRIPLE" lib usr/lib; do
+			[ -e "$tc/sysroot/$d/$so" ] && { found=1; break; }
+		done
+		[ -n "$found" ] || die "$so: needed, but it isn't in the sysroot the engine was built against"
+		printf '%s %s\n' "-" "$so" >>"$pairs"
+		continue
+	fi
 	path=$("$ldconfig" -p | awk -v s="$so" '$1 == s { print $NF; exit }')
 	[ -n "$path" ] || die "$so: needed, but no installed library provides it"
 	pkg=$(owner "$path")
@@ -122,6 +226,17 @@ loaded=
 [ -f "$tdir/runtime.list" ] &&
 	loaded=$(sed 's/#.*//' "$tdir/runtime.list" | awk 'NF { print $1 }' | tr '\n' ' ' | sed 's/ $//')
 
+if [ -n "${RUNTIME_PRESET:-}" ]; then
+{
+	echo "# What the engine needs from the OS on $preset: the libraries below, which"
+	echo "# every glibc $libc_min or newer Linux with Mesa (or another EGL/GLES driver),"
+	echo "# Fontconfig, FreeType, xkbcommon, libepoxy, libdrm and ALSA provides. Its"
+	echo "# GLib, libsoup, GStreamer, FFmpeg and the rest are bundled in"
+	echo "# Libraries/wpe-webkit-2.0/runtime (Documentation/RUNTIME-INFO)."
+	echo "#"
+	printf '%s\n' $external
+} >"$docs/RUNTIME-DEPENDS"
+else
 {
 	echo "# Packages the engine needs on $preset, for the message gmake prints"
 	echo "# when something is missing. Install them with:"
@@ -138,6 +253,7 @@ loaded=
 		printf '%s\n' $loaded
 	fi
 } >"$docs/RUNTIME-DEPENDS"
+fi
 
 q() { printf "%s='%s'\n" "$1" "$(printf '%s' "$2" | sed "s/'/'\\\\''/g")"; }
 {
@@ -148,7 +264,7 @@ q() { printf "%s='%s'\n" "$1" "$(printf '%s' "$2" | sed "s/'/'\\\\''/g")"; }
 	q LIBC glibc
 	q LIBC_MIN "$libc_min"
 	q SONAMES "$(printf '%s\n' $external | tr '\n' ' ' | sed 's/ $//')"
-	q PACKAGES "$(cut -d' ' -f1 "$pairs" | sort -u | tr '\n' ' ' | sed 's/ $//')"
+	q PACKAGES "$(cut -d' ' -f1 "$pairs" | grep -v -x -- - | sort -u | tr '\n' ' ' | sed 's/ $//')"
 	q LOADED_PACKAGES "$loaded"
 } >"$docs/REQUIREMENTS"
 
