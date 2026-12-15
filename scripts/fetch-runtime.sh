@@ -9,7 +9,9 @@
 #
 # Everything goes in $OUTROOT/toolchains/<target>/<sysroot sha>-<runtime sha>/
 # (a new folder when either changes; nothing is deleted), with a "current"
-# link to it. Prints that folder.
+# link to it. The download is unpacked once per pair; the toolchain file and
+# environment are written on every run, so a change here reaches them.
+# Prints that folder.
 #
 # The toolchain: clang for TRIPLE against the sysroot; C++ with the runtime's
 # static, hermetic libc++; lld; pkg-config over the sysroot (the OS's
@@ -17,7 +19,10 @@
 # static archives and libc++ are linked hidden (--exclude-libs naming each
 # one: ALL would also hide JavaScriptCore's API, which WebKit links in from
 # its own archives). glib-compile-resources is this machine's: the runtime's
-# is built for the target.
+# is built for the target. EGL_NO_X11 (and Mesa's MESA_EGL_NO_X11_HEADERS) is
+# defined everywhere: the sysroot's 2015 eglplatform.h includes X11 on Unix
+# unless told not to (newer ones only when asked), and X11's "Success" macro
+# breaks WTF. The engine never uses X11 through EGL.
 
 set -eu
 
@@ -35,6 +40,7 @@ for t in curl zstd tar sha256sum; do
 	command -v "$t" >/dev/null 2>&1 || die "needs $t"
 done
 gcr=$(command -v glib-compile-resources) || die "needs glib-compile-resources on this machine (libglib2.0-dev-bin)"
+case $TRIPLE in x86_64-*) cpu=x86_64 ;; aarch64-*) cpu=aarch64 ;; *) die "unknown TRIPLE $TRIPLE" ;; esac
 
 out=${OUTROOT:-$root/out}
 base=${RUNTIME_RELEASES:-https://github.com/webkit-on-gnustep/webkit-runtime/releases/download}
@@ -58,9 +64,10 @@ fetch() {
 ssum=$(fetch sysroots "sysroot-$SYSROOT_NAME.tar.zst")
 rsum=$(fetch runtime "runtime-$RUNTIME_PRESET.tar.zst")
 
+prefix=/opt/webkit-runtime
 tcs=$out/toolchains/$target
 dir=$tcs/$(echo "$ssum" | cut -c1-12)-$(echo "$rsum" | cut -c1-12)
-if [ -f "$dir/toolchain.cmake" ]; then
+if [ -d "$dir/sysroot$prefix/lib" ] && [ -f "$dir/libcxx/lib/libc++.a" ]; then
 	say "using $dir"
 else
 	say "unpacking into $dir"
@@ -68,20 +75,22 @@ else
 	mkdir -p "$tmp/sysroot"
 	zstd -dc <"$dl/sysroot-$SYSROOT_NAME.tar.zst" | tar -C "$tmp/sysroot" -xf -
 	zstd -dc <"$dl/runtime-$RUNTIME_PRESET.tar.zst" | tar -C "$tmp" -xf -
-	[ -d "$tmp/opt/webkit-runtime/lib" ] && [ -f "$tmp/libcxx/lib/libc++.a" ] || die "the runtime archive isn't what it should be"
+	[ -d "$tmp/opt/webkit-runtime/lib" ] && [ -f "$tmp/libcxx/lib/libc++.a" ] && [ -f "$tmp/RUNTIME-INFO" ] ||
+		die "the runtime archive isn't what it should be"
 	mkdir -p "$tmp/sysroot/opt"
-	mv "$tmp/opt/webkit-runtime" "$tmp/sysroot/opt/webkit-runtime"
+	mv "$tmp/opt/webkit-runtime" "$tmp/sysroot$prefix"
 	rmdir "$tmp/opt"
+	mv "$tmp" "$dir"
+fi
 
-	sysroot=$dir/sysroot
-	prefix=/opt/webkit-runtime
-	libcxx=$dir/libcxx
-	hidden=$( (cd "$tmp/sysroot$prefix/lib" && ls ./*.a) | sed 's|^\./||' | tr '\n' ':')libc++.a
-	case $TRIPLE in x86_64-*) cpu=x86_64 ;; aarch64-*) cpu=aarch64 ;; *) die "unknown TRIPLE $TRIPLE" ;; esac
-	pcdirs="$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/lib/$TRIPLE/pkgconfig:$sysroot/usr/share/pkgconfig:$sysroot/usr/lib/pkgconfig"
-	ld="-fuse-ld=lld -L$libcxx/lib -Wl,--exclude-libs=$hidden"
+sysroot=$dir/sysroot
+libcxx=$dir/libcxx
+hidden=$( (cd "$sysroot$prefix/lib" && ls ./*.a) | sed 's|^\./||' | tr '\n' ':')libc++.a
+pcdirs="$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/lib/$TRIPLE/pkgconfig:$sysroot/usr/share/pkgconfig:$sysroot/usr/lib/pkgconfig"
+defs="-DEGL_NO_X11 -DMESA_EGL_NO_X11_HEADERS"
+ld="-fuse-ld=lld -L$libcxx/lib -Wl,--exclude-libs=$hidden"
 
-	cat >"$tmp/toolchain.cmake" <<EOF
+cat >"$dir/toolchain.cmake" <<EOF
 # Written by scripts/fetch-runtime.sh for $target.
 # sysroot-$SYSROOT_NAME $ssum
 # runtime-$RUNTIME_PRESET $rsum
@@ -95,7 +104,8 @@ set(CMAKE_CXX_COMPILER_TARGET $TRIPLE)
 set(CMAKE_ASM_COMPILER_TARGET $TRIPLE)
 set(CMAKE_AR llvm-ar)
 set(CMAKE_RANLIB llvm-ranlib)
-set(CMAKE_CXX_FLAGS_INIT "-nostdinc++ -isystem $libcxx/include/c++/v1")
+set(CMAKE_C_FLAGS_INIT "$defs")
+set(CMAKE_CXX_FLAGS_INIT "$defs -nostdinc++ -isystem $libcxx/include/c++/v1")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "$ld -stdlib=libc++")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "$ld -stdlib=libc++")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "$ld -stdlib=libc++")
@@ -106,14 +116,11 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 set(GLIB_COMPILE_RESOURCES_EXECUTABLE "$gcr" CACHE FILEPATH "this machine's glib-compile-resources")
 EOF
-	cat >"$tmp/env" <<EOF
+cat >"$dir/env" <<EOF
 # Written by scripts/fetch-runtime.sh for $target; sourced by configure.sh.
 PKG_CONFIG_SYSROOT_DIR='$sysroot'
 PKG_CONFIG_LIBDIR='$pcdirs'
 export PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
 EOF
-	[ -f "$tmp/RUNTIME-INFO" ] || die "the runtime archive has no RUNTIME-INFO"
-	mv "$tmp" "$dir"
-fi
 ln -sfn "$(basename "$dir")" "$tcs/current"
 echo "$dir"
