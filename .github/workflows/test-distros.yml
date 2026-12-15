@@ -49,12 +49,13 @@ jobs:
       LOAD_URL: https://example.com/
     steps:
       # Actions run on the runner's Node, which needs libstdc++; Void's base
-      # image has none. A run step doesn't need Node.
+      # image has none, nor tar for checkout's download. A run step doesn't
+      # need Node.
       - name: Let the image run actions
         shell: sh
         run: |
           if command -v xbps-install >/dev/null; then
-            xbps-install -Syu xbps && xbps-install -Sy libstdc++
+            xbps-install -Syu xbps && xbps-install -Sy libstdc++ tar gzip
           fi
 
       # Without git in the image, checkout downloads the commit instead.
