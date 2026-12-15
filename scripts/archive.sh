@@ -153,6 +153,17 @@ if [ -n "${RUNTIME_PRESET:-}" ]; then
 		}' "$pc" >"$pc.new"
 		mv "$pc.new" "$pc"
 	done
+	# WPE Platform's public headers include <xkbcommon/xkbcommon.h>, which the
+	# OS provides (libxkbcommon0, and its -dev package to build against).
+	# WebKit's .pc doesn't say so; require it, so pkg-config names what's
+	# missing instead of the compiler failing on the header.
+	pc=$sdk/Libraries/pkgconfig/wpe-platform-2.0.pc
+	if grep -rqs '#include <xkbcommon/' "$sdk/Headers" && [ -f "$pc" ] &&
+	    ! grep -q '^Requires:.*xkbcommon' "$pc"; then
+		sed 's/^Requires:\(.*\)$/Requires:\1 xkbcommon/' "$pc" >"$pc.new"
+		grep -q '^Requires:' "$pc.new" || echo 'Requires: xkbcommon' >>"$pc.new"
+		mv "$pc.new" "$pc"
+	fi
 	# Every other ELF file: up to Libraries/, and from there to the runtime.
 	find "$sdk/Libraries" -type f ! -path "$bundle/*" | while IFS= read -r f; do
 		readelf -d "$f" 2>/dev/null | grep -q '(NEEDED)' || continue

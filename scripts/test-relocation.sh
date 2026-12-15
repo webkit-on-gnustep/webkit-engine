@@ -9,7 +9,9 @@
 # The configure prefix (/__webkit_engine__) doesn't exist, so nothing can
 # fall back to it unnoticed.
 #
-# Needs: a C compiler (cc or clang), pkg-config, GLib's headers, tar, zstd.
+# Needs: a C compiler (cc or clang), pkg-config, tar, zstd, and the
+# headers of what the SDK leaves to the OS: GLib for an SDK without a
+# bundled runtime; xkbcommon (libxkbcommon-dev) for every SDK.
 # Runs in the build image. Unpacks under $TMPDIR; nothing is deleted.
 
 set -eu
