@@ -71,12 +71,19 @@ for copy in "$a" "$b"; do
 		if [ -z "${debugged:-}" ] && command -v gdb >/dev/null 2>&1; then
 			debugged=1
 			echo "relocation: running it again under gdb"
+			# The SDK's libraries are stripped. With a sysroot that doesn't
+			# exist gdb looks for each library by name in solib-search-path:
+			# the build's own unstripped ones first (OBJROOT, set by
+			# utils/build-script), then the copy's and the system's.
+			syms=$copy/Libraries/wpe-webkit-2.0/runtime:$copy/Libraries:/lib/$(uname -m)-linux-gnu:/usr/lib/$(uname -m)-linux-gnu
+			[ -d "${OBJROOT:-}/lib" ] && syms=$OBJROOT/lib:$syms
 			LD_LIBRARY_PATH=$ldpath gdb -q -batch -nx \
+				-ex 'set sysroot /nonexistent' -ex "set solib-search-path $syms" \
 				-ex 'set pagination off' -ex 'set detach-on-fork off' \
 				-ex 'set follow-fork-mode parent' -ex 'set schedule-multiple on' \
 				-ex 'handle SIGUSR1 SIGUSR2 SIGPIPE SIGCHLD SIG32 SIG33 SIG34 SIG35 SIGPWR SIGXCPU nostop noprint pass' \
-				-ex run -ex 'info inferiors' -ex 'thread apply all bt 25' \
-				--args "$base/load-page" 2>&1 | sed 's/^/  gdb: /' | tail -400 || true
+				-ex run -ex 'info inferiors' -ex 'bt 40' -ex 'thread apply all bt 25' \
+				--args "$base/load-page" 2>&1 | sed 's/^/  gdb: /' | head -300 || true
 		fi
 		continue
 	fi
