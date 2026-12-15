@@ -20,19 +20,23 @@ on:
     paths:
       - 'utils/**'
       - 'scripts/**'
+      - 'tests/**'
       - 'sources.lock'
       - 'patches/**'
       - 'targets/linux-*/**'
       - '.github/workflows/build-linux.yml'
+      - '.github/workflows/test-distros.yml'
   push:
     branches: [main]
     paths:
       - 'utils/**'
       - 'scripts/**'
+      - 'tests/**'
       - 'sources.lock'
       - 'patches/**'
       - 'targets/linux-*/**'
       - '.github/workflows/build-linux.yml'
+      - '.github/workflows/test-distros.yml'
   workflow_dispatch:
 
 permissions:
@@ -191,11 +195,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
+  # Each SDK on nine distributions, with only what it leaves to the OS.
+  distros:
+    name: On distributions
+    needs: [build]
+    uses: ./.github/workflows/test-distros.yml
+    with:
+      from-artifacts: true
+
   # main only: replace each target's files on the "continuous" release, once
-  # every target has built and passed.
+  # every target has built and passed, here and on the distributions.
   publish:
     name: Publish to the continuous release
-    needs: [build]
+    needs: [build, distros]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
