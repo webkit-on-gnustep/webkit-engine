@@ -253,12 +253,14 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Checkout first: it cleans the workspace, which would take the
+      # downloaded SDK with it.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v4
         with:
           name: sdk-${{ env.TARGET }}
           path: sdk
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: scripts
       - name: Publish
         run: scripts/publish-continuous.sh sdk
