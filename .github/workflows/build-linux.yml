@@ -1,7 +1,8 @@
-# Builds the engine for the portable Linux amd64 target: against
-# webkit-runtime's Devuan 4 sysroot (glibc 2.31) and runtime instead of a
-# distribution's packages, in plain Debian 13 with build tools only
-# (targets/linux-amd64/deps.list). All the work is in utils/build-script, so
+# Builds the engine for the portable Linux targets (linux-amd64, linux-arm64):
+# against webkit-runtime's Devuan 4 sysroot (glibc 2.31) and runtime instead
+# of a distribution's packages, in plain Debian 13 with build tools only
+# (targets/<target>/deps.list). Each builds on its own architecture (arm64 on
+# GitHub's arm64 runner), so its SDK is tested where it runs. All the work is in utils/build-script, so
 # it runs the same way by hand.
 #
 # Then it archives the SDK with the runtime bundled, checks it, and shows it
@@ -9,8 +10,8 @@
 # leaves to the OS (no GLib, libsoup or GStreamer installed).
 #
 # Engine builds share one concurrency group, queued rather than cancelled,
-# so only one runs at a time across workflows.
-name: Build engine (Linux amd64, portable)
+# and the targets build one after the other, so only one runs at a time.
+name: Build engine (Linux, portable)
 
 on:
   pull_request:
@@ -19,7 +20,7 @@ on:
       - 'scripts/**'
       - 'sources.lock'
       - 'patches/**'
-      - 'targets/linux-amd64/**'
+      - 'targets/linux-*/**'
       - '.github/workflows/build-linux.yml'
   push:
     branches: [main]
@@ -28,7 +29,7 @@ on:
       - 'scripts/**'
       - 'sources.lock'
       - 'patches/**'
-      - 'targets/linux-amd64/**'
+      - 'targets/linux-*/**'
       - '.github/workflows/build-linux.yml'
   workflow_dispatch:
 
@@ -39,17 +40,24 @@ concurrency:
   group: engine-build-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  TARGET: linux-amd64
-
 jobs:
   build:
-    name: engine (linux-amd64)
-    runs-on: ubuntu-24.04
+    name: engine (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
       image: debian:13
     env:
+      TARGET: ${{ matrix.target }}
       CCACHE_MAXSIZE: 6G
       CCACHE_COMPILERCHECK: content
       CCACHE_NOHASHDIR: 'true'
