@@ -13,8 +13,9 @@
 #               bundle, the inspector resources, headers, pkg-config files,
 #               BUILD-INFO, REQUIREMENTS, NOTICE.md, license texts
 #   manifest    MANIFEST lists exactly the files in the SDK
-#   no extras   no static or libtool libraries; the only RUNPATH is the
-#               helpers' $ORIGIN/..
+#   no extras   no static or libtool libraries; every RUNPATH entry is
+#               relative to $ORIGIN (the helpers' $ORIGIN/.., and with a
+#               bundled runtime the paths to it), never an absolute path
 #   libraries   every library and program finds every library it needs (ldd)
 #   pkg-config  each .pc file names only the configure placeholder, which
 #               gmake install replaces
@@ -105,12 +106,14 @@ badrp=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	rp=$(readelf -dW "$f" | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]$/\2/p')
 	[ -n "$rp" ] || continue
-	case $f in
-	("$pkglib"/WPE*Process) [ "$rp" = '$ORIGIN/..' ] && continue ;;
-	esac
-	printf '%s (%s) ' "${f#"$sdk"/}" "$rp"
+	for e in $(printf '%s' "$rp" | tr ':' ' '); do
+		case $e in
+		('$ORIGIN'|'$ORIGIN'/*) ;;
+		(*) printf '%s (%s) ' "${f#"$sdk"/}" "$rp"; break ;;
+		esac
+	done
 done)
-if [ -z "$badrp" ]; then ok "RUNPATH only \$ORIGIN/.. on the helpers ($nelf ELF files)"; else fail "unexpected RPATH/RUNPATH: $badrp"; fi
+if [ -z "$badrp" ]; then ok "every RUNPATH is relative to \$ORIGIN ($nelf ELF files)"; else fail "RPATH/RUNPATH not relative to \$ORIGIN: $badrp"; fi
 norp=$(for p in WPEWebProcess WPENetworkProcess; do
 	readelf -dW "$pkglib/$p" 2>/dev/null | grep -Eq '\(R(UN)?PATH\).*\$ORIGIN/\.\.' || printf '%s ' "$p"; done)
 if [ -z "$norp" ]; then

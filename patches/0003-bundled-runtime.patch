@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joseph Maloney
+Subject: [PATCH] [WPE] Use the GIO modules and GStreamer bundled next to the
+ engine
+
+An engine built against webkit-runtime carries its own GLib, GIO modules
+(glib-networking: TLS) and GStreamer in wpe-webkit-2.0/runtime next to
+libWPEWebKit. Their compiled-in module folders name the build machine's
+/opt/webkit-runtime, so a constructor in the library points GIO_MODULE_DIR,
+GST_PLUGIN_SYSTEM_PATH_1_0 and GST_PLUGIN_SCANNER_1_0 at the bundled ones,
+and GST_REGISTRY_1_0 at a registry cache of its own, before anything in the
+process starts them. Helper processes inherit the environment. Nothing
+already set is overridden, and an engine without a bundled runtime is left
+alone. Uses WTF::loadedLibraryDirectory() from the relocation patch (0002).
+---
+diff --git a/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp b/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp
+new file mode 100644
+index 000000000..90a5b8356
+--- /dev/null
++++ b/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++#include <glib.h>
++#include <wtf/glib/RelocatedInstallPath.h>
++
++namespace WebKit {
++
++// An engine built against webkit-runtime carries its own GLib, GIO modules
++// (glib-networking: TLS) and GStreamer in wpe-webkit-2.0/runtime next to this
++// library. Their compiled-in module folders name the build machine's
++// /opt/webkit-runtime, so point them at the bundled ones before anything in
++// the process starts them: this runs when the library is loaded, before main,
++// in the application and in every helper process (they inherit the
++// environment). GStreamer also gets its own registry cache, so it never mixes
++// its plugins with a system GStreamer's. Nothing already set is overridden,
++// and an engine without a bundled runtime is left alone.
++__attribute__((constructor)) static void useBundledRuntime()
++{
++    const char* libraryDirectory = WTF::loadedLibraryDirectory();
++    if (!libraryDirectory)
++        return;
++    char* runtime = g_build_filename(libraryDirectory, "wpe-webkit-2.0", "runtime", nullptr);
++    if (g_file_test(runtime, G_FILE_TEST_IS_DIR)) {
++        char* gioModules = g_build_filename(runtime, "gio", "modules", nullptr);
++        char* gstPlugins = g_build_filename(runtime, "gstreamer-1.0", nullptr);
++        char* gstScanner = g_build_filename(runtime, "libexec", "gst-plugin-scanner", nullptr);
++        char* gstRegistry = g_build_filename(g_get_user_cache_dir(), "wpe-webkit-2.0", "gstreamer-registry.bin", nullptr);
++        g_setenv("GIO_MODULE_DIR", gioModules, FALSE);
++        g_setenv("GST_PLUGIN_SYSTEM_PATH_1_0", gstPlugins, FALSE);
++        g_setenv("GST_PLUGIN_SCANNER_1_0", gstScanner, FALSE);
++        g_setenv("GST_REGISTRY_1_0", gstRegistry, FALSE);
++        g_free(gstRegistry);
++        g_free(gstScanner);
++        g_free(gstPlugins);
++        g_free(gioModules);
++    }
++    g_free(runtime);
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/SourcesWPE.txt b/Source/WebKit/SourcesWPE.txt
+index 781ca9ffc..f68d3c20c 100644
+--- a/Source/WebKit/SourcesWPE.txt
++++ b/Source/WebKit/SourcesWPE.txt
+@@ -83,6 +83,7 @@ Shared/API/glib/WebKitURIResponse.cpp @no-unify
+ Shared/API/glib/WebKitUserMessage.cpp @no-unify
+ 
+ Shared/glib/ArgumentCodersGLib.cpp
++Shared/glib/BundledRuntimeGLib.cpp @no-unify
+ Shared/glib/CoreIPCGByteArray.cpp
+ Shared/glib/CoreIPCGTlsCertificate.cpp
+ Shared/glib/CoreIPCGUnixFDList.cpp

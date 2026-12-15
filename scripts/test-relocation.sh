@@ -54,7 +54,11 @@ flags=$(PKG_CONFIG_PATH=$pcdir pkg-config --cflags --libs $modules) ||
 failed=0
 for copy in "$a" "$b"; do
 	echo "relocation: running from $copy"
-	out=$(LD_LIBRARY_PATH=$copy/Libraries "$base/load-page" 2>&1) || true
+	# An engine with a bundled runtime: the program's own GLib must be that
+	# copy's too (LD_LIBRARY_PATH comes before the RUNPATH it was linked with).
+	ldpath=$copy/Libraries
+	[ -d "$copy/Libraries/wpe-webkit-2.0/runtime" ] && ldpath=$ldpath:$copy/Libraries/wpe-webkit-2.0/runtime
+	out=$(LD_LIBRARY_PATH=$ldpath "$base/load-page" 2>&1) || true
 	printf '%s\n' "$out" | sed 's/^/  /'
 	if ! printf '%s\n' "$out" | grep -qx 'load-page: ok'; then
 		echo "relocation: FAIL: no page loaded from $copy"

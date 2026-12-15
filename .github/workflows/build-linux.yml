@@ -4,8 +4,9 @@
 # (targets/linux-amd64/deps.list). All the work is in utils/build-script, so
 # it runs the same way by hand.
 #
-# For now this builds and reports what the engine links; packing the runtime
-# into the SDK comes next.
+# Then it archives the SDK with the runtime bundled, checks it, and shows it
+# runs from two places on a system that has only the libraries the engine
+# leaves to the OS (no GLib, libsoup or GStreamer installed).
 #
 # Engine builds share one concurrency group, queued rather than cancelled,
 # so only one runs at a time across workflows.
@@ -96,6 +97,16 @@ jobs:
           fi
           exit "$rc"
 
+      - name: Archive, check, run from two places
+        run: |
+          # Only what the SDK leaves to the OS (its RUNTIME-DEPENDS), Mesa's
+          # software EGL driver for the headless page load, and a font.
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends patchelf libegl1 libgles2 libegl-mesa0 \
+            libgl1-mesa-dri libepoxy0 libdrm2 libfontconfig1 libfreetype6 libxkbcommon0 \
+            libpng16-16t64 libexpat1 zlib1g libasound2t64 fonts-dejavu-core
+          utils/build-script --preset "$TARGET" --test
+
       - name: Save ccache
         if: always() && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v4
@@ -124,6 +135,10 @@ jobs:
               echo '```'
               readelf -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
               echo '```'
+            fi
+            sdk=out/archives/webkit-engine-$TARGET-latest.tar.zst
+            if [ -e "$sdk" ]; then
+              echo "- SDK: $(basename "$(readlink -f "$sdk")"), $(du -hL "$sdk" | cut -f1)"
             fi
             echo "- Build directory: $(du -sh "out/obj/$TARGET" | cut -f1)"
             echo
