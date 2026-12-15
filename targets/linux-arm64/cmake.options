@@ -1,0 +1,76 @@
+# CMake options for the portable Linux arm64 engine build: the same engine as
+# linux-amd64 (and devuan6-amd64), for arm64, built against webkit-runtime
+# (the Devuan 4 sysroot, glibc 2.31, and the runtime's own libraries) instead
+# of the build image's packages. scripts/fetch-runtime.sh writes the
+# toolchain file that supplies the compiler, sysroot, libc++ and link flags,
+# so the linker lines of devuan6-amd64 aren't here. One option per line, used
+# exactly as written; "#" at the start of a line is a comment.
+# The port and build type
+-DPORT=WPE
+-DCMAKE_BUILD_TYPE=Release
+
+# Linker: lld. WebKit only picks it by itself for LTO and developer builds.
+
+# Platform: WPEPlatform's headless backend only. Frames reach the app through
+# shared memory; the app draws them in its own windows.
+-DENABLE_WPE_PLATFORM_HEADLESS=ON
+-DENABLE_WPE_PLATFORM_WAYLAND=OFF
+-DENABLE_WPE_PLATFORM_DRM=OFF
+-DENABLE_WPE_LEGACY_API=OFF
+-DENABLE_WPE_QT_API=OFF
+-DUSE_GBM=OFF
+-DUSE_LIBDRM=ON
+
+# Media and WebRTC: always on (GStreamer, libwebrtc)
+-DUSE_GSTREAMER=ON
+-DENABLE_VIDEO=ON
+-DENABLE_WEB_AUDIO=ON
+-DENABLE_MEDIA_SOURCE=ON
+-DENABLE_MEDIA_STREAM=ON
+-DENABLE_WEB_RTC=ON
+-DENABLE_MEDIA_RECORDER=OFF
+-DENABLE_WEB_CODECS=OFF
+-DENABLE_SPEECH_SYNTHESIS=OFF
+
+# Off: features and libraries we don't use
+-DENABLE_WEBDRIVER=OFF
+-DUSE_AVIF=OFF
+-DUSE_JPEGXL=OFF
+-DUSE_WOFF2=OFF
+-DUSE_LCMS=OFF
+-DENABLE_SPELLCHECK=OFF
+-DUSE_LIBHYPHEN=OFF
+-DENABLE_INTROSPECTION=OFF
+-DENABLE_DOCUMENTATION=OFF
+-DENABLE_JOURNALD_LOG=OFF
+-DUSE_LIBBACKTRACE=OFF
+-DENABLE_BUBBLEWRAP_SANDBOX=OFF
+-DUSE_ATK=OFF
+-DUSE_FLITE=OFF
+-DENABLE_GAMEPAD=OFF
+-DENABLE_WEBXR=OFF
+-DENABLE_MINIBROWSER=OFF
+-DENABLE_API_TESTS=OFF
+-DENABLE_LAYOUT_TESTS=OFF
+-DDEVELOPER_MODE=OFF
+-DUSE_SYSPROF_CAPTURE=OFF
+
+# No precompiled headers: they record the build folder's absolute path, so a
+# ccache hit from another OBJROOT (or another machine) fails with "malformed
+# or corrupted AST file". They only speed up a few targets (mostly ANGLE).
+-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+
+# Install layout: relocatable. The prefix is a placeholder that exists nowhere,
+# so anything that still used it would fail visibly; patch 0002 makes the
+# engine find its parts next to libWPEWebKit wherever it's installed, and the
+# archive (utils/build-script --archive) holds only the folders below it.
+# Everything the engine looks up at run time lives under Libraries/ (data
+# included), so it keeps the same place relative to the library in every
+# GNUstep layout; gmake install puts Libraries/ and Headers/ into the domain.
+-DCMAKE_INSTALL_PREFIX=/__webkit_engine__
+-DCMAKE_INSTALL_LIBDIR=Libraries
+-DCMAKE_INSTALL_INCLUDEDIR=Headers
+-DCMAKE_INSTALL_DATADIR=Libraries
+-DLIB_INSTALL_DIR=/__webkit_engine__/Libraries
+-DEXEC_INSTALL_DIR=/__webkit_engine__/Tools
+-DLIBEXEC_INSTALL_DIR=/__webkit_engine__/Libraries/wpe-webkit-2.0
