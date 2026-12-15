@@ -22,7 +22,10 @@
 # is built for the target. EGL_NO_X11 (and Mesa's MESA_EGL_NO_X11_HEADERS) is
 # defined everywhere: the sysroot's 2015 eglplatform.h includes X11 on Unix
 # unless told not to (newer ones only when asked), and X11's "Success" macro
-# breaks WTF. The engine never uses X11 through EGL.
+# breaks WTF. The engine never uses X11 through EGL. Static libraries that
+# WebKit's own Find modules pick up without their dependencies (libwebp needs
+# libsharpyuv) are added to every link from the runtime; lld only takes an
+# archive member something needs, so other links are unaffected.
 
 set -eu
 
@@ -114,6 +117,8 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+set(CMAKE_C_STANDARD_LIBRARIES "-L$sysroot$prefix/lib -lsharpyuv")
+set(CMAKE_CXX_STANDARD_LIBRARIES "-L$sysroot$prefix/lib -lsharpyuv")
 set(GLIB_COMPILE_RESOURCES_EXECUTABLE "$gcr" CACHE FILEPATH "this machine's glib-compile-resources")
 EOF
 cat >"$dir/env" <<EOF
