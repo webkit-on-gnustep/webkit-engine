@@ -101,12 +101,13 @@ jobs:
         run: |
           # Only what the SDK leaves to the OS (its RUNTIME-DEPENDS), Mesa's
           # software EGL driver for the headless page load, a font, and xkbcommon's
-          # headers for building the test program (WPE Platform's headers include them).
+          # headers for building the test program (WPE Platform's headers include them),
+          # and gdb for backtraces if a process crashes.
           export DEBIAN_FRONTEND=noninteractive
           apt-get install -y -q --no-install-recommends patchelf libegl1 libgles2 libegl-mesa0 \
             libgl1-mesa-dri libepoxy0 libdrm2 libfontconfig1 libfreetype6 libxkbcommon0 \
             libpng16-16t64 libexpat1 zlib1g libasound2t64 fonts-dejavu-core \
-            libxkbcommon-dev
+            libxkbcommon-dev gdb
           utils/build-script --preset "$TARGET" --test
 
       - name: Save ccache

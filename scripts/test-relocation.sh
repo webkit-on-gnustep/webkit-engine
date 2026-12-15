@@ -65,6 +65,19 @@ for copy in "$a" "$b"; do
 	if ! printf '%s\n' "$out" | grep -qx 'load-page: ok'; then
 		echo "relocation: FAIL: no page loaded from $copy"
 		failed=1
+		# Once, with gdb if there is one: run it again following every
+		# process it starts, and print the backtraces of the one that stops
+		# on a fatal signal. JavaScriptCore's own signals pass through.
+		if [ -z "${debugged:-}" ] && command -v gdb >/dev/null 2>&1; then
+			debugged=1
+			echo "relocation: running it again under gdb"
+			LD_LIBRARY_PATH=$ldpath gdb -q -batch -nx \
+				-ex 'set pagination off' -ex 'set detach-on-fork off' \
+				-ex 'set follow-fork-mode parent' -ex 'set schedule-multiple on' \
+				-ex 'handle SIGUSR1 SIGUSR2 SIGPIPE SIGCHLD SIG32 SIG33 SIG34 SIG35 SIGPWR SIGXCPU nostop noprint pass' \
+				-ex run -ex 'info inferiors' -ex 'thread apply all bt 25' \
+				--args "$base/load-page" 2>&1 | sed 's/^/  gdb: /' | tail -400 || true
+		fi
 		continue
 	fi
 	helpers=$(printf '%s\n' "$out" | sed -n 's/^load-page: helper //p')
