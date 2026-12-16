@@ -19,6 +19,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __FreeBSD__
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <stdlib.h>
+#endif
 
 static GMainLoop *loop;
 static int loaded;
@@ -151,6 +157,34 @@ list_helpers(void)
 		g_free(stat_path);
 	}
 	g_dir_close(proc);
+#elif defined(__FreeBSD__)
+	/* Every process, then each child's executable by its pid (FreeBSD
+	   and NextBSD have no /proc by default). */
+	int all[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
+	struct kinfo_proc *procs;
+	size_t len = 0, i;
+	pid_t self = getpid();
+
+	if (sysctl(all, 3, NULL, &len, NULL, 0) != 0)
+		return;
+	len += len / 4;
+	if (!(procs = malloc(len)))
+		return;
+	if (sysctl(all, 3, procs, &len, NULL, 0) == 0) {
+		for (i = 0; i < len / sizeof(*procs); i++) {
+			int path[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME,
+			    procs[i].ki_pid };
+			char exe[1024];
+			size_t exelen = sizeof(exe);
+
+			if (procs[i].ki_ppid != self)
+				continue;
+			if (sysctl(path, 4, exe, &exelen, NULL, 0) != 0)
+				strcpy(exe, "?");
+			printf("load-page: helper %s\n", exe);
+		}
+	}
+	free(procs);
 #endif
 }
 
