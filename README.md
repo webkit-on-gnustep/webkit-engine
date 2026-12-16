@@ -17,7 +17,8 @@ gmake && gmake install                    # get the SDK for this system, install
 Building the SDK yourself: `utils/build-script --archive`.
 
 **Work in progress.** This repository is being built up one small pull request
-at a time. Today there's one SDK, for Devuan 6 and Debian 13 on amd64. See
+at a time. The SDKs are `linux-amd64` and `linux-arm64`, for any Linux with glibc 2.31
+or newer; a FreeBSD/NextBSD one per architecture comes next. See
 [docs/SDK.md](docs/SDK.md) and [docs/BUILDING.md](docs/BUILDING.md).
 
 ## License

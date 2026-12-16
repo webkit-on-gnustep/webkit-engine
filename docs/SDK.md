@@ -9,10 +9,9 @@ There's one portable SDK per architecture for Linux, `linux-amd64` and
 `linux-arm64`, for any distribution with glibc 2.31 or newer: it carries
 its own GLib, libsoup, GStreamer and FFmpeg from `webkit-runtime` and leaves
 only graphics, X11, fonts, sound and libc to the system. gmake picks it on
-any glibc Linux. The older `devuan6-amd64` SDK, built against Devuan 6's own
-packages, is still published; choose it with
-`WEBKIT_ENGINE_PLATFORM=devuan6-amd64`. One FreeBSD/NextBSD SDK per
-architecture follows (phase 3).
+any glibc Linux. (The earlier `devuan6-amd64` SDK, built against Devuan 6's
+own packages, is retired.) One FreeBSD/NextBSD SDK per architecture follows
+(phase 3).
 
 ## Installing it: gmake
 
