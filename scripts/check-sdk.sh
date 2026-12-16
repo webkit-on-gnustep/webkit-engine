@@ -17,13 +17,14 @@
 #   no extras   no static or libtool libraries; every RUNPATH entry is
 #               relative to $ORIGIN (the helpers' $ORIGIN/.., and with a
 #               bundled runtime the paths to it), never an absolute path
-#   libraries   every library and program finds every library it needs (ldd)
+#   libraries   every library and program finds every library it needs (ldd;
+#               by name for an SDK for another system)
 #   pkg-config  each .pc file names only the configure placeholder, which
 #               gmake install replaces
 #   paths       no text file names the build machine's directories
 # With --installed, also: every package in RUNTIME-DEPENDS is installed.
 #
-# Needs: tar, zstd, readelf (binutils), ldd. Unpacks into $CHECK_DIR or a new
+# Needs: tar, zstd, readelf (binutils), and ldd for an SDK for this system. Unpacks into $CHECK_DIR or a new
 # directory under ${TMPDIR:-/tmp}; nothing is deleted.
 
 set -eu
@@ -40,7 +41,7 @@ while [ $# -gt 0 ]; do
 done
 tarball=${1:?usage: check-sdk.sh [--installed] <sdk .tar.zst>}
 [ -f "$tarball" ] || die "no $tarball"
-for t in tar zstd readelf ldd; do
+for t in tar zstd readelf; do
 	command -v "$t" >/dev/null 2>&1 || die "needs $t"
 done
 
@@ -126,12 +127,34 @@ else
 	done
 fi
 
-# libraries: the SDK's own Libraries/ stands in for the domain's.
-nf=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	LD_LIBRARY_PATH=$lib ldd "$f" 2>&1 | grep 'not found' | sed "s#^#${f#"$sdk"/}: #"
-done)
-if [ -z "$nf" ]; then ok "every library found ($nelf ELF files)"; else fail "libraries not found:"; echo "$nf" | sort -u | sed 's/^/        /'; fi
+# libraries: the SDK's own Libraries/ stands in for the domain's. An SDK for
+# another system (FreeBSD's, checked on the Linux machine that built it)
+# can't be loaded here: there every NEEDED library must be one the SDK
+# carries or one its REQUIREMENTS leave to the OS.
+sdk_libc=$(sed -n "s/^LIBC='\(.*\)'$/\1/p" "$docs/REQUIREMENTS")
+case $sdk_libc-$(uname -s) in
+glibc-Linux|freebsd-FreeBSD|freebsd-NextBSD) native=1 ;;
+*) native= ;;
+esac
+if [ -z "$native" ]; then
+	carried=$(find "$sdk" \( -type f -o -type l \) -name '*.so*' -exec basename {} \; | sort -u)
+	os_libs=$(sed -n "s/^SONAMES='\(.*\)'$/\1/p" "$docs/REQUIREMENTS" | tr ' ' '\n')
+	nf=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		readelf -dW "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | while IFS= read -r n; do
+			printf '%s\n%s\n' "$carried" "$os_libs" | grep -qx "$n" || echo "${f#"$sdk"/}: $n"
+		done
+	done)
+	how="by name, for $sdk_libc"
+else
+	command -v ldd >/dev/null 2>&1 || die "needs ldd"
+	nf=$(printf '%s\n' "$elfs" | while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		LD_LIBRARY_PATH=$lib ldd "$f" 2>&1 | grep 'not found' | sed "s#^#${f#"$sdk"/}: #"
+	done)
+	how=ldd
+fi
+if [ -z "$nf" ]; then ok "every library found ($nelf ELF files, $how)"; else fail "libraries not found:"; echo "$nf" | sort -u | sed 's/^/        /'; fi
 
 # pkg-config: every absolute path is the placeholder gmake install replaces.
 prefix=$(sed -n "s/^CONFIGURE_PREFIX='\(.*\)'$/\1/p" "$docs/BUILD-INFO")

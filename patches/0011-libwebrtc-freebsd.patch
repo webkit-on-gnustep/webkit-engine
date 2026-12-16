@@ -1,0 +1,222 @@
+From: Joseph Maloney
+Subject: [WPE][GNUstep] WebRTC and screen sharing on NextBSD
+
+Turns on WebRTC and media streams for the NextBSD build, with the in-tree
+libwebrtc, and shares the screen through NextBSD's window server.
+
+libwebrtc on NextBSD (FreeBSD-derived, built as WEBRTC_LINUX for the rest
+of its POSIX code):
+- CMake: ALSA, its audio device module and WEBRTC_ENABLE_LINUX_ALSA only on
+  Linux (WebKit gives libwebrtc its audio); WEBRTC_BSD and
+  __Userspace_os_FreeBSD (usrsctp) elsewhere; the bundled libvpx's include
+  directory for non-Apple ports too (WebRTCPrefix.h and the VP8/VP9 codecs
+  include it, and it was only added on Apple's platforms).
+- rtc_base: poll, not epoll; no IP_PMTUDISC (don't-fragment) or
+  TCP_USER_TIMEOUT; pthread_getthreadid_np and pthread_set_name_np for
+  thread ids and names.
+
+Screen sharing (getDisplayMedia):
+- GStreamerDisplayCaptureDeviceManager uses the screen device of the
+  wsdisplay GStreamer plugin's device provider (wsdisplaydeviceprovider,
+  WindowServer's capture streams) where it's installed, instead of the
+  desktop portal and PipeWire; stopSource no longer dereferences a missing
+  portal session.
+- GStreamerVideoCaptureSource::createDisplaySource for such a device, and
+  the GstDevice constructor takes the device type from the capturer (it
+  took every device for a camera).
+- GStreamerVideoCapturer::handleSample: a display capture's size is never
+  set (resizing it is disabled), and VideoFrameGStreamer::create takes the
+  size it's given, so every frame was 0x0 and the WebRTC sender dropped
+  them all; an empty size is now the sample's own.
+
+GNUstep API: WebView answers WebKit's permission requests for media.
+Screen sharing is allowed (the window server asks the user, with its own
+prompt and recording indicator); camera and microphone go to the new
+WebUIDelegate method webView:shouldAllowMediaCaptureFromOrigin:audio:video:
+and are refused without it.
+
+Tested on the XPS (NextBSD amd64, native build): getDisplayMedia, then an
+RTCPeerConnection loopback: VP9 at 3840x2400, ~28 fps, the remote video
+shows the screen.
+
+Needs libevent and Opus from nextbsd-webkit-support, and the wsdisplay
+plugin installed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 06e772507b (its Source/ThirdParty/libwebrtc/ part only; the rest is the GNUstep API and screen sharing). Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/ThirdParty/libwebrtc/CMakeLists.txt b/Source/ThirdParty/libwebrtc/CMakeLists.txt
+index 840a48425d462..a2a484484104f 100644
+--- a/Source/ThirdParty/libwebrtc/CMakeLists.txt
++++ b/Source/ThirdParty/libwebrtc/CMakeLists.txt
+@@ -54,9 +54,14 @@ if (NOT APPLE)
+         message(FATAL_ERROR "libevent is needed for USE_LIBWEBRTC.")
+     endif ()
+ 
+-    find_package(AlsaLib)
+-    if (NOT ALSALIB_FOUND)
+-        message(FATAL_ERROR "alsa-lib is needed for USE_LIBWEBRTC.")
++    # ALSA is Linux-only; the BSDs, NextBSD among them, have none. WebKit
++    # gives libwebrtc its audio through GStreamer, so the ALSA audio device
++    # module is not needed there.
++    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
++        find_package(AlsaLib)
++        if (NOT ALSALIB_FOUND)
++            message(FATAL_ERROR "alsa-lib is needed for USE_LIBWEBRTC.")
++        endif ()
+     endif ()
+ 
+     find_package(LibOpus 1.1)
+@@ -2525,11 +2530,15 @@ else ()
+         Source/third_party/libyuv/source/scale_neon.cc
+         Source/third_party/libyuv/source/scale_neon64.cc
+ 
+-        Source/webrtc/modules/audio_device/linux/alsasymboltable_linux.cc
+-        Source/webrtc/modules/audio_device/linux/audio_device_alsa_linux.cc
+-        Source/webrtc/modules/audio_device/linux/audio_mixer_manager_alsa_linux.cc
+-        Source/webrtc/modules/audio_device/linux/latebindingsymboltable_linux.cc
+     )
++    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
++        list(APPEND webrtc_SOURCES
++            Source/webrtc/modules/audio_device/linux/alsasymboltable_linux.cc
++            Source/webrtc/modules/audio_device/linux/audio_device_alsa_linux.cc
++            Source/webrtc/modules/audio_device/linux/audio_mixer_manager_alsa_linux.cc
++            Source/webrtc/modules/audio_device/linux/latebindingsymboltable_linux.cc
++        )
++    endif ()
+ 
+     find_package(LibPulse)
+     if (NOT LIBPULSE_FOUND)
+@@ -2715,11 +2724,14 @@ else ()
+         SCTP_PROCESS_LEVEL_LOCKS
+         SCTP_SIMPLE_ALLOCATOR
+         SCTP_USE_OPENSSL_SHA1
+-        WEBRTC_ENABLE_LINUX_ALSA
+         WEBRTC_LINUX
+         __Userspace__
+-        __Userspace_os_Linux
+     )
++    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
++        target_compile_definitions(webrtc PRIVATE WEBRTC_ENABLE_LINUX_ALSA __Userspace_os_Linux)
++    else ()
++        target_compile_definitions(webrtc PRIVATE WEBRTC_BSD __Userspace_os_FreeBSD)
++    endif ()
+ endif ()
+ 
+ if (WTF_CPU_ARM)
+@@ -2788,6 +2800,12 @@ if (APPLE)
+         target_link_libraries(webrtc aom dav1d)
+     endif ()
+ else ()
++    # The bundled libvpx (the vpx target, linked in through its objects)
++    # is what WebRTCPrefix.h and the VP8/VP9 codecs include, here as on
++    # Apple's platforms.
++    list(APPEND webrtc_INCLUDE_DIRECTORIES PRIVATE
++        Source/third_party/libvpx/source/libvpx
++    )
+     target_link_libraries(webrtc ${LIBEVENT_LIBRARY})
+     target_link_libraries(webrtc ${LIBOPUS_LIBRARY})
+ endif ()
+diff --git a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.cc b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.cc
+index 7986af4ea5ebe..17da3d1b5e65c 100644
+--- a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.cc
++++ b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.cc
+@@ -63,7 +63,7 @@
+ #undef SetPort
+ #endif
+ 
+-#if defined(WEBRTC_LINUX)
++#if defined(WEBRTC_LINUX) && !defined(WEBRTC_BSD)
+ #include <asm-generic/socket.h>
+ #include <sys/epoll.h>
+ #endif
+@@ -381,7 +381,7 @@ int PhysicalSocket::GetOption(Option opt, int* value) {
+     return -1;
+   }
+   if (opt == OPT_DONTFRAGMENT) {
+-#if defined(WEBRTC_LINUX) && !defined(WEBRTC_ANDROID)
++#if defined(WEBRTC_LINUX) && !defined(WEBRTC_ANDROID) && !defined(WEBRTC_BSD)
+     *value = (*value != IP_PMTUDISC_DONT) ? 1 : 0;
+ #endif
+   } else if (opt == OPT_DSCP) {
+@@ -410,7 +410,7 @@ int PhysicalSocket::SetOption(Option opt, int value) {
+   if (TranslateOption(opt, &slevel, &sopt) == -1)
+     return -1;
+   if (opt == OPT_DONTFRAGMENT) {
+-#if defined(WEBRTC_LINUX) && !defined(WEBRTC_ANDROID)
++#if defined(WEBRTC_LINUX) && !defined(WEBRTC_ANDROID) && !defined(WEBRTC_BSD)
+     value = (value) ? IP_PMTUDISC_DO : IP_PMTUDISC_DONT;
+ #endif
+   } else if (opt == OPT_DSCP) {
+@@ -765,7 +765,7 @@ int PhysicalSocket::TranslateOption(Option opt, int* slevel, int* sopt) {
+       *slevel = IPPROTO_IP;
+       *sopt = IP_DONTFRAGMENT;
+       break;
+-#elif defined(WEBRTC_MAC) || defined(BSD)
++#elif defined(WEBRTC_MAC) || defined(BSD) || defined(WEBRTC_BSD)
+       RTC_LOG(LS_WARNING) << "Socket::OPT_DONTFRAGMENT not supported.";
+       return -1;
+ #elif defined(WEBRTC_POSIX)
+@@ -850,7 +850,7 @@ int PhysicalSocket::TranslateOption(Option opt, int* slevel, int* sopt) {
+       *sopt = TCP_KEEPINTVL;
+       break;
+     case OPT_TCP_USER_TIMEOUT:
+-#if defined(WEBRTC_LINUX) || defined(WEBRTC_ANDROID)
++#if (defined(WEBRTC_LINUX) && !defined(WEBRTC_BSD)) || defined(WEBRTC_ANDROID)
+       *slevel = IPPROTO_TCP;
+       *sopt = TCP_USER_TIMEOUT;
+       break;
+diff --git a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.h b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.h
+index 311ffde4b83c0..47fca7025085e 100644
+--- a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.h
++++ b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/physical_socket_server.h
+@@ -22,12 +22,12 @@
+ #include "rtc_base/socket_address.h"
+ 
+ #if defined(WEBRTC_POSIX)
+-#if defined(WEBRTC_LINUX)
++#if defined(WEBRTC_LINUX) && !defined(WEBRTC_BSD)
+ // On Linux, use epoll.
+ #include <sys/epoll.h>
+ 
+ #define WEBRTC_USE_EPOLL 1
+-#elif defined(WEBRTC_FUCHSIA) || (defined(WEBRTC_MAC) && !defined(WEBRTC_WEBKIT_BUILD))
++#elif defined(WEBRTC_FUCHSIA) || defined(WEBRTC_BSD) || (defined(WEBRTC_MAC) && !defined(WEBRTC_WEBKIT_BUILD))
+ // Fuchsia implements select and poll but not epoll, and testing shows that poll
+ // is faster than select.
+ #include <poll.h>
+diff --git a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/platform_thread_types.cc b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/platform_thread_types.cc
+index 20bf4afc44c82..c5646e9603ff5 100644
+--- a/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/platform_thread_types.cc
++++ b/Source/ThirdParty/libwebrtc/Source/webrtc/rtc_base/platform_thread_types.cc
+@@ -11,7 +11,10 @@
+ #include "rtc_base/platform_thread_types.h"
+ 
+ // IWYU pragma: begin_keep
+-#if defined(WEBRTC_LINUX)
++#if defined(WEBRTC_BSD)
++#include <pthread.h>
++#include <pthread_np.h>
++#elif defined(WEBRTC_LINUX)
+ #include <linux/prctl.h>
+ #include <sys/prctl.h>
+ #include <sys/syscall.h>
+@@ -50,6 +53,8 @@ PlatformThreadId CurrentThreadId() {
+   return gettid();
+ #elif defined(WEBRTC_FUCHSIA)
+   return zx_thread_self();
++#elif defined(WEBRTC_BSD)
++  return pthread_getthreadid_np();
+ #elif defined(WEBRTC_LINUX)
+   return syscall(__NR_gettid);
+ #elif defined(__EMSCRIPTEN__)
+@@ -118,6 +123,8 @@ void SetCurrentThreadName(const char* name) {
+   } __except (EXCEPTION_EXECUTE_HANDLER) {  // NOLINT
+   }
+ #pragma warning(pop)
++#elif defined(WEBRTC_BSD)
++  pthread_set_name_np(pthread_self(), name);
+ #elif defined(WEBRTC_LINUX) || defined(WEBRTC_ANDROID)
+   prctl(PR_SET_NAME, reinterpret_cast<unsigned long>(name));  // NOLINT
+ #elif defined(WEBRTC_MAC) || defined(WEBRTC_IOS)

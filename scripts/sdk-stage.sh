@@ -34,6 +34,8 @@ supported() {
 	cat <<'EOF'
   linux-amd64: Linux with glibc 2.31 or newer, amd64
   linux-arm64: Linux with glibc 2.31 or newer, arm64
+  freebsd15-amd64: FreeBSD 15.1 or newer 15.x, or NextBSD 27, amd64
+  freebsd15-arm64: FreeBSD 15.1 or newer 15.x, or NextBSD 27, arm64
 EOF
 }
 
@@ -85,7 +87,13 @@ FreeBSD|NextBSD)
 	fi
 	libc_version=${v%%-*}
 	describe="$os $(uname -r) ($arch)"
+	# One SDK per FreeBSD major release and architecture; NextBSD reports
+	# the FreeBSD release its userland follows. REQUIREMENTS say the
+	# minor release it needs (checked below).
 	platform=
+	case ${libc_version%%.*}-$arch in
+	15-amd64|15-arm64) platform=freebsd15-$arch ;;
+	esac
 	;;
 *)
 	unsupported "$os ($arch)"

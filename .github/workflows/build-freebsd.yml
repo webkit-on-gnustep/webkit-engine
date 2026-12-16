@@ -1,0 +1,200 @@
+# Builds the engine for FreeBSD 15.1+ and NextBSD (freebsd15-amd64,
+# freebsd15-arm64): cross-built on Linux, in plain Debian 13 with build tools
+# only (targets/<target>/deps.list), against webkit-runtime's FreeBSD 15.1
+# sysroot and runtime. All the work is in utils/build-script, so it runs the
+# same way by hand.
+#
+# Then it archives the SDK with the runtime bundled and checks it (every
+# library it needs is one it carries or one it leaves to the OS, by name: a
+# FreeBSD SDK can't be loaded on Linux). Running it is tested on NextBSD.
+# Pushes to main then publish each target's SDK to the "continuous" release.
+#
+# Engine builds share one concurrency group with the Linux ones, queued
+# rather than cancelled, so only one runs at a time.
+name: Build engine (FreeBSD)
+
+on:
+  pull_request:
+    paths:
+      - 'utils/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'targets/freebsd15-*/**'
+      - '.github/workflows/build-freebsd.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'utils/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'sources.lock'
+      - 'patches/**'
+      - 'targets/freebsd15-*/**'
+      - '.github/workflows/build-freebsd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: engine (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - target: freebsd15-amd64
+            runner: ubuntu-24.04
+          - target: freebsd15-arm64
+            runner: ubuntu-24.04
+    timeout-minutes: 355
+    container:
+      image: debian:13
+    env:
+      TARGET: ${{ matrix.target }}
+      CCACHE_MAXSIZE: 6G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - name: Tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates
+
+      - uses: actions/checkout@v4
+
+      - name: Build host
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends $(sed 's/#.*//' "targets/$TARGET/deps.list")
+          . /etc/os-release
+          echo "$PRETTY_NAME, $(nproc) CPUs, $(awk '/^MemTotal/{printf "%d", $2/1048576}' /proc/meminfo) GB RAM"
+          df -h "$GITHUB_WORKSPACE"
+          clang --version | head -1
+          git config --global --add safe.directory '*'
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/out/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Fetch WebKit
+        run: utils/build-script --preset "$TARGET" --fetch-only
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ env.TARGET }}-
+
+      - name: Build
+        id: build
+        run: |
+          ccache -z > /dev/null
+          rc=0
+          utils/build-script --preset "$TARGET" --minutes 320 || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = 3 ]; then
+            echo "::warning::Out of time before the build finished; re-run the job to carry on from ccache."
+          fi
+          exit "$rc"
+
+      - name: Archive and check
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends patchelf
+          utils/build-script --preset "$TARGET" --archive
+
+      - name: Name the SDK for the release
+        run: |
+          mkdir -p out/upload
+          sdk=$(readlink -f "out/archives/webkit-engine-$TARGET-latest.tar.zst")
+          name=$(basename "$sdk" .tar.zst)
+          cp "$sdk" "out/upload/webkit-engine-$TARGET.tar.zst"
+          (cd out/upload && sha256sum "webkit-engine-$TARGET.tar.zst" > "webkit-engine-$TARGET.tar.zst.sha256")
+          for f in BUILD-INFO REQUIREMENTS RUNTIME-DEPENDS; do
+            cp "out/archives/$name.$f" "out/upload/webkit-engine-$TARGET.$f"
+          done
+          ls -l out/upload
+
+      - name: Upload the SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ env.TARGET }}
+          path: out/upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Save ccache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: out/ccache
+          key: ccache-${{ env.TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Report
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          . ./sources.lock
+          lib=out/obj/$TARGET/lib/libWPEWebKit-2.0.so
+          {
+            echo "### Engine build: $TARGET"
+            echo
+            echo "- WebKit: \`$WEBKIT_COMMIT\` ($WEBKIT_COMMIT_BRANCH, $WEBKIT_COMMIT_DATE)"
+            echo "- Result: ${{ steps.build.outcome }} (exit ${{ steps.build.outputs.rc }})"
+            cat out/toolchains/$TARGET/current/RUNTIME-INFO 2>/dev/null | sed -n 's/^\(SYSROOT\|COMMIT\)=/- runtime \1: /p'
+            if [ -f "$lib" ]; then
+              echo "- libWPEWebKit-2.0.so: $(du -hL "$lib" | cut -f1)"
+              echo "- needs $(readelf -VW "$lib" | grep -o 'FBSD_[0-9][0-9.]*' | sort -u | tail -1)"
+              echo "- exported std:: symbols: $(nm -D --defined-only "$lib" | grep -c ' _ZN\?St\| _ZNKSt' || true)"
+              echo
+              echo "Linked libraries:"
+              echo
+              echo '```'
+              readelf -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
+              echo '```'
+            fi
+            sdk=out/archives/webkit-engine-$TARGET-latest.tar.zst
+            if [ -e "$sdk" ]; then
+              echo "- SDK: $(basename "$(readlink -f "$sdk")"), $(du -hL "$sdk" | cut -f1)"
+            fi
+            echo "- Build directory: $(du -sh "out/obj/$TARGET" | cut -f1)"
+            echo
+            echo '```'
+            ccache -s
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+  # main only: replace each target's files on the "continuous" release, once
+  # every target has built and passed, here and on the distributions.
+  publish:
+    name: Publish to the continuous release
+    needs: [build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-freebsd15-*
+          path: sdk
+          merge-multiple: true
+      - name: Publish
+        run: scripts/publish-continuous.sh sdk

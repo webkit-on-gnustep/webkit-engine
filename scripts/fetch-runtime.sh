@@ -90,24 +90,40 @@ fi
 sysroot=$dir/sysroot
 libcxx=$dir/libcxx
 hidden=$( (cd "$sysroot$prefix/lib" && ls ./*.a) | sed 's|^\./||' | tr '\n' ':')libc++.a
-pcdirs="$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/lib/$TRIPLE/pkgconfig:$sysroot/usr/share/pkgconfig:$sysroot/usr/lib/pkgconfig"
+pcdirs="$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig"
 defs="-DEGL_NO_X11 -DMESA_EGL_NO_X11_HEADERS"
-# libatomic (WebKit needs it for 16-byte compare-and-swap): the sysroot's
-# static one, hidden, so the engine doesn't need libatomic.so.1 from the OS,
-# which many distributions don't install. A folder holding only the .a
-# makes -latomic pick it.
 static=$dir/static-libs
-atomic=$(ls "$sysroot"/usr/lib/gcc/"$TRIPLE"/*/libatomic.a 2>/dev/null | tail -1)
-[ -n "$atomic" ] || die "no libatomic.a in the sysroot (libgcc-*-dev)"
 mkdir -p "$static"
-ln -sfn "$atomic" "$static/libatomic.a"
-ld="-fuse-ld=lld -L$static -L$libcxx/lib -Wl,--exclude-libs=$hidden:libatomic.a"
+case ${OS:-linux} in
+linux)
+	system=Linux
+	pcdirs="$pcdirs:$sysroot/usr/lib/$TRIPLE/pkgconfig:$sysroot/usr/share/pkgconfig:$sysroot/usr/lib/pkgconfig"
+	# libatomic (WebKit needs it for 16-byte compare-and-swap): the sysroot's
+	# static one, hidden, so the engine doesn't need libatomic.so.1 from the
+	# OS, which many distributions don't install. A folder holding only the
+	# .a makes -latomic pick it.
+	atomic=$(ls "$sysroot"/usr/lib/gcc/"$TRIPLE"/*/libatomic.a 2>/dev/null | tail -1)
+	[ -n "$atomic" ] || die "no libatomic.a in the sysroot (libgcc-*-dev)"
+	ln -sfn "$atomic" "$static/libatomic.a"
+	ld="-fuse-ld=lld -L$static -L$libcxx/lib -Wl,--exclude-libs=$hidden:libatomic.a"
+	;;
+freebsd)
+	# FreeBSD: .pc files in libdata, and the OS libraries from packages
+	# (Mesa, Fontconfig, ...) under /usr/local, searched last as /usr is on
+	# Linux.
+	system=FreeBSD
+	pcdirs="$pcdirs:$sysroot/usr/libdata/pkgconfig:$sysroot/usr/local/libdata/pkgconfig"
+	defs="$defs -idirafter $sysroot/usr/local/include"
+	ld="-fuse-ld=lld -L$static -L$libcxx/lib -L$sysroot/usr/local/lib -Wl,-rpath-link,$sysroot/usr/local/lib -Wl,--exclude-libs=$hidden"
+	;;
+*) die "unknown OS $OS" ;;
+esac
 
 cat >"$dir/toolchain.cmake" <<EOF
 # Written by scripts/fetch-runtime.sh for $target.
 # sysroot-$SYSROOT_NAME $ssum
 # runtime-$RUNTIME_PRESET $rsum
-set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_NAME $system)
 set(CMAKE_SYSTEM_PROCESSOR $cpu)
 set(CMAKE_SYSROOT "$sysroot")
 set(CMAKE_C_COMPILER clang)
