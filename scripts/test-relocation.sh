@@ -6,6 +6,9 @@
 # put. Unpacks the SDK into two unrelated new directories, builds
 # tests/load-page.c against the first, and runs it against each: a page must
 # load, and the helper processes it started must come from that same copy.
+# Then tests/render-page.c, from the first copy: a frame of a page must
+# arrive the way an application that draws it receives one (WebKit.framework's
+# WebView), showing the page's colour.
 # The configure prefix (/__webkit_engine__) doesn't exist, so nothing can
 # fall back to it unnoticed.
 #
@@ -48,12 +51,14 @@ for pc in "$a"/Libraries/pkgconfig/*.pc; do
 	    -e "s#/__webkit_engine__/Headers#$a/Headers#g" \
 	    -e "s#/__webkit_engine__#$a#g" "$pc" >"$pcdir/$(basename "$pc")"
 done
-modules=$(cd "$pcdir" && ls wpe-webkit-*.pc wpe-platform-headless-*.pc | sed 's/\.pc$//' | tr '\n' ' ')
+modules=$(cd "$pcdir" && ls wpe-webkit-*.pc wpe-platform-[0-9]*.pc wpe-platform-headless-*.pc | sed 's/\.pc$//' | tr '\n' ' ')
 # shellcheck disable=SC2086
 flags=$(PKG_CONFIG_PATH=$pcdir pkg-config --cflags --libs $modules) ||
 	die "pkg-config can't resolve: $modules"
 # shellcheck disable=SC2086
 "$cc" -o "$base/load-page" "$root/tests/load-page.c" $flags
+# shellcheck disable=SC2086
+"$cc" -o "$base/render-page" "$root/tests/render-page.c" $flags
 
 failed=0
 for copy in "$a" "$b"; do
@@ -106,6 +111,13 @@ for copy in "$a" "$b"; do
 done
 [ "$failed" = 0 ] || exit 1
 echo "relocation: the engine ran from both places"
+
+ldpath=$a/Libraries
+[ -d "$a/Libraries/wpe-webkit-2.0/runtime" ] && ldpath=$ldpath:$a/Libraries/wpe-webkit-2.0/runtime
+out=$(LD_LIBRARY_PATH=$ldpath "$base/render-page" 2>&1) || true
+printf '%s\n' "$out" | grep '^render-page: ' | sed 's/^/  /'
+printf '%s\n' "$out" | grep -q '^render-page: .*; ok$' || { echo "relocation: FAIL: no frame of the page"; exit 1; }
+echo "relocation: a frame of the page arrived, in its colour"
 
 # LOAD_URL: also load a real page from the first copy, over the network.
 # With an https URL that checks TLS and this system's CA certificates.
