@@ -1,0 +1,26 @@
+From: Joseph Maloney
+Subject: [JSC] Use ELF GOT relocations for LLInt globaladdr on FreeBSD ARM64
+
+offlineasm's ARM64 globaladdr emitted #error for anything but Darwin, Linux
+and Windows. FreeBSD is ELF like Linux and takes the same :got: and
+:got_lo12: relocations.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 5df3cb36dd. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/JavaScriptCore/offlineasm/arm64.rb b/Source/JavaScriptCore/offlineasm/arm64.rb
+index 9693aa87ad118..66061e88c2118 100644
+--- a/Source/JavaScriptCore/offlineasm/arm64.rb
++++ b/Source/JavaScriptCore/offlineasm/arm64.rb
+@@ -1597,8 +1597,8 @@ def lowerARM64
+             $asm.puts "ldr #{operands[1].arm64Operand(:quad)}, [#{operands[1].arm64Operand(:quad)}, #{operands[0].asmLabel}@GOTPAGEOFF]"
+             $asm.putStr("#endif")
+ 
+-            # On Linux, use ELF GOT relocation specifiers.
+-            $asm.putStr("#elif OS(LINUX)")
++            # On Linux and FreeBSD, use ELF GOT relocation specifiers.
++            $asm.putStr("#elif OS(LINUX) || OS(FREEBSD)")
+ 
+             $asm.puts "adrp #{operands[1].arm64Operand(:quad)}, :got:#{operands[0].asmLabel}"
+             $asm.putStr("#if CPU(ADDRESS32)")

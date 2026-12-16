@@ -1,0 +1,28 @@
+From: Joseph Maloney
+Subject: [WPE] Link libintl where gettext isn't in libc
+
+WebKit calls gettext through glib/gi18n.h. On Linux that's libc, but on
+FreeBSD and NextBSD it's libintl, so libWPEWebKit failed to link with
+undefined g_libintl_* symbols. Use CMake's FindIntl, whose Intl_LIBRARIES
+is empty where libc has gettext.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 390ea83b5e. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/WebKit/PlatformWPE.cmake b/Source/WebKit/PlatformWPE.cmake
+index af5b8e0273c7f..4ac332a0de9e4 100644
+--- a/Source/WebKit/PlatformWPE.cmake
++++ b/Source/WebKit/PlatformWPE.cmake
+@@ -440,6 +440,11 @@ list(APPEND WebKit_LIBRARIES
+     Soup3::Soup3
+ )
+ 
++# gettext (glib/gi18n.h) is in libc on Linux, and in libintl on FreeBSD and
++# NextBSD; Intl_LIBRARIES is empty where libc has it.
++find_package(Intl REQUIRED)
++list(APPEND WebKit_LIBRARIES ${Intl_LIBRARIES})
++
+ if (ENABLE_WPE_LEGACY_API)
+     list(APPEND WebKit_LIBRARIES WPE::libwpe)
+ endif ()

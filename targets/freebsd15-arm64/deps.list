@@ -1,0 +1,29 @@
+# Build-machine packages for the FreeBSD/NextBSD arm64 target, cross-built on Linux (Debian 13 on arm64).
+#
+# One package per line; "#" starts a comment. Only tools: every library the
+# engine builds against comes from webkit-runtime (the sysroot and the
+# runtime), not from this machine.
+
+# Toolchain
+clang                 # C/C++ compiler (Clang 19, as the runtime is built with)
+lld                   # linker
+llvm                  # llvm-ar and friends
+cmake                 # WebKit's build system
+ninja-build           # runs the build
+pkgconf               # finds the libraries in the sysroot and the runtime
+ccache                # compiler cache
+git                   # fetching the source
+ca-certificates       # HTTPS for git and downloads
+curl                  # downloads the sysroot and the runtime
+zstd                  # unpacks them; CI's cache uses it too
+xz-utils              # tar archives
+
+# WebKit's code generators
+perl                  # most of WebKit's generators
+python3               # the rest of them
+ruby                  # JavaScriptCore's offline assembler
+gperf                 # perfect-hash tables
+unifdef               # strips #if blocks from installed headers
+nasm                  # libwebrtc's and BoringSSL's assembly
+libglib2.0-dev-bin    # glib-compile-resources for this machine (the runtime's is for the target)
+patchelf              # the SDK's RUNPATHs to its bundled runtime

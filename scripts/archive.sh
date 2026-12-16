@@ -192,6 +192,14 @@ own=$work/own.list
 find "$sdk" \( -type f -o -type l \) -name '*.so*' -exec basename {} \; | sort -u >"$own"
 external=$(comm -23 "$needed" "$own")
 
+if [ "${OS:-linux}" = freebsd ]; then
+	# FreeBSD keeps every old symbol version in libc, so the engine needs the
+	# release of the sysroot it was built against (SYSROOT-INFO's RELEASE).
+	libc=freebsd
+	libc_min=$(sed -n 's/^RELEASE=\([0-9.]*\).*/\1/p' "$tc/sysroot/SYSROOT-INFO")
+	[ -n "$libc_min" ] || die "the sysroot names no FreeBSD RELEASE"
+else
+libc=glibc
 libc_min=$(while IFS= read -r f; do readelf -VW "$f"; done <"$elfs" |
 	grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -t. -k1,1n -k2,2n -k3,3n -u | tail -1)
 [ -n "$libc_min" ] || die "found no glibc symbol versions in the engine"
@@ -207,6 +215,7 @@ if [ -n "${GLIBC_BASELINE:-}" ] &&
     [ "$(printf '%s\n%s\n' "$libc_min" "$GLIBC_BASELINE" | sort -t. -k1,1n -k2,2n | tail -1)" != "$GLIBC_BASELINE" ]; then
 	die "the engine needs glibc $libc_min, newer than this target's baseline $GLIBC_BASELINE"
 fi
+fi
 
 owner() {	# owner <path>: the package that installed it, or nothing
 	for p in "$1" "/usr$1" "$(readlink -f "$1")"; do
@@ -221,7 +230,7 @@ for so in $external; do
 		# Left to the OS: it has to be in the sysroot the engine was built
 		# against, or the build picked up something from this machine.
 		found=
-		for d in lib/"$TRIPLE" usr/lib/"$TRIPLE" lib usr/lib; do
+		for d in lib/"$TRIPLE" usr/lib/"$TRIPLE" lib usr/lib usr/local/lib; do
 			[ -e "$tc/sysroot/$d/$so" ] && { found=1; break; }
 		done
 		[ -n "$found" ] || die "$so: needed, but it isn't in the sysroot the engine was built against"
@@ -241,8 +250,13 @@ loaded=
 if [ -n "${RUNTIME_PRESET:-}" ]; then
 {
 	echo "# What the engine needs from the OS on $preset: the libraries below, which"
+	if [ "$libc" = freebsd ]; then
+	echo "# FreeBSD $libc_min or newer 15.x (and NextBSD 27) with Mesa, Fontconfig,"
+	echo "# FreeType, xkbcommon, libepoxy and libdrm (packages under /usr/local) provides. Its"
+	else
 	echo "# every glibc $libc_min or newer Linux with Mesa (or another EGL/GLES driver),"
 	echo "# Fontconfig, FreeType, xkbcommon, libepoxy, libdrm and ALSA provides. Its"
+	fi
 	echo "# GLib, libsoup, GStreamer, FFmpeg and the rest are bundled in"
 	echo "# Libraries/wpe-webkit-2.0/runtime (Documentation/RUNTIME-INFO)."
 	echo "#"
@@ -273,7 +287,7 @@ q() { printf "%s='%s'\n" "$1" "$(printf '%s' "$2" | sed "s/'/'\\\\''/g")"; }
 	echo "# before staging the engine and stops, naming what's missing, if the"
 	echo "# system doesn't meet it."
 	q PLATFORM "$preset"
-	q LIBC glibc
+	q LIBC "$libc"
 	q LIBC_MIN "$libc_min"
 	q SONAMES "$(printf '%s\n' $external | tr '\n' ' ' | sed 's/ $//')"
 	q PACKAGES "$(cut -d' ' -f1 "$pairs" | grep -v -x -- - | sort -u | tr '\n' ' ' | sed 's/ $//')"
@@ -341,4 +355,4 @@ done
 ln -sfn "$name.tar.zst" "$archives/webkit-engine-$preset-latest.tar.zst"
 
 say "done: $tarball ($(du -h "$tarball" | cut -f1), $(du -sh "$sdk" | cut -f1) unpacked)"
-say "$(wc -l <"$elfs" | tr -d ' ') ELF files; glibc $libc_min or newer; $(printf '%s\n' $external | grep -c .) system libraries; $(ls "$docs/LICENSES" | wc -l | tr -d ' ') license texts"
+say "$(wc -l <"$elfs" | tr -d ' ') ELF files; $libc $libc_min or newer; $(printf '%s\n' $external | grep -c .) system libraries; $(ls "$docs/LICENSES" | wc -l | tr -d ' ') license texts"

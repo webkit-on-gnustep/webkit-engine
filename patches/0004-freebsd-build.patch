@@ -1,0 +1,102 @@
+From: Joseph Maloney
+Subject: [WPE] Build on FreeBSD and NextBSD
+
+WPE listed WTF's linux/ sources for every system but Android, and ANGLE
+builds its Linux system utilities on every non-Apple Unix:
+
+- WTF (PlatformWPE.cmake): the linux/ sources only on Linux; FreeBSD and
+  NextBSD get the generic memory footprint and the Unix memory pressure
+  handler, as WebKitGTK does (PlatformGTK.cmake).
+- RAMSize.cpp: <sys/sysinfo.h> only on Linux; nothing from it is used and
+  FreeBSD has no such header.
+- ANGLE: futexes only on Linux itself (SimpleMutex.h), and
+  CLOCK_MONOTONIC for CLOCK_MONOTONIC_RAW where it doesn't exist.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit fb4e824e5c. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/ThirdParty/ANGLE/src/common/SimpleMutex.h b/Source/ThirdParty/ANGLE/src/common/SimpleMutex.h
+index 0d5bac3787470..50461d3ab6144 100644
+--- a/Source/ThirdParty/ANGLE/src/common/SimpleMutex.h
++++ b/Source/ThirdParty/ANGLE/src/common/SimpleMutex.h
+@@ -33,7 +33,7 @@
+ //
+ // There is no TSAN support for futex currently, so it is disabled in that case
+ #if !defined(ANGLE_WITH_TSAN)
+-#    if defined(ANGLE_PLATFORM_LINUX) || defined(ANGLE_PLATFORM_ANDROID)
++#    if (defined(ANGLE_PLATFORM_LINUX) && defined(__linux__)) || defined(ANGLE_PLATFORM_ANDROID)
+ // Linux has had futexes for a very long time.  Assume support.
+ #        define ANGLE_USE_FUTEX 1
+ #    elif defined(ANGLE_PLATFORM_WINDOWS) && !defined(ANGLE_ENABLE_WINDOWS_UWP) && \
+diff --git a/Source/ThirdParty/ANGLE/src/common/system_utils_linux.cpp b/Source/ThirdParty/ANGLE/src/common/system_utils_linux.cpp
+index 8ff5755710a10..26481e7241b55 100644
+--- a/Source/ThirdParty/ANGLE/src/common/system_utils_linux.cpp
++++ b/Source/ThirdParty/ANGLE/src/common/system_utils_linux.cpp
+@@ -48,6 +48,12 @@ const char *GetSharedLibraryExtension()
+     return "so";
+ }
+ 
++// FreeBSD (and NextBSD) build this file as WebKit's non-Apple Unix, but have no
++// CLOCK_MONOTONIC_RAW.
++#ifndef CLOCK_MONOTONIC_RAW
++#    define CLOCK_MONOTONIC_RAW CLOCK_MONOTONIC
++#endif
++
+ double GetCurrentSystemTime()
+ {
+     struct timespec currentTime;
+diff --git a/Source/WTF/wtf/PlatformWPE.cmake b/Source/WTF/wtf/PlatformWPE.cmake
+index d1349f50dd397..f38cfdc8f06e7 100644
+--- a/Source/WTF/wtf/PlatformWPE.cmake
++++ b/Source/WTF/wtf/PlatformWPE.cmake
+@@ -20,9 +20,6 @@ list(APPEND WTF_SOURCES
+     glib/TimeZoneGLib.cpp
+     glib/URLGLib.cpp
+ 
+-    linux/CurrentProcessMemoryStatus.cpp
+-    linux/HighPriorityThreads.cpp
+-
+     posix/CPUTimePOSIX.cpp
+     posix/FileHandlePOSIX.cpp
+     posix/FileSystemPOSIX.cpp
+@@ -42,12 +39,25 @@ if (ANDROID)
+         generic/MemoryFootprintGeneric.cpp
+         generic/MemoryPressureHandlerGeneric.cpp
+     )
+-else ()
++elseif (CMAKE_SYSTEM_NAME MATCHES "Linux")
+     list(APPEND WTF_SOURCES
++        linux/CurrentProcessMemoryStatus.cpp
++        linux/HighPriorityThreads.cpp
+         linux/MemoryFootprintLinux.cpp
+ 
+         unix/MemoryPressureHandlerUnix.cpp
+     )
++elseif (CMAKE_SYSTEM_NAME MATCHES "FreeBSD|NextBSD")
++    list(APPEND WTF_SOURCES
++        generic/MemoryFootprintGeneric.cpp
++
++        unix/MemoryPressureHandlerUnix.cpp
++    )
++else ()
++    list(APPEND WTF_SOURCES
++        generic/MemoryFootprintGeneric.cpp
++        generic/MemoryPressureHandlerGeneric.cpp
++    )
+ endif ()
+ 
+ list(APPEND WTF_PUBLIC_HEADERS
+diff --git a/Source/WTF/wtf/RAMSize.cpp b/Source/WTF/wtf/RAMSize.cpp
+index 7dec13c44a774..1274f94bf8379 100644
+--- a/Source/WTF/wtf/RAMSize.cpp
++++ b/Source/WTF/wtf/RAMSize.cpp
+@@ -30,7 +30,7 @@
+ 
+ #if OS(WINDOWS)
+ #include <windows.h>
+-#elif OS(LINUX) || OS(FREEBSD)
++#elif OS(LINUX)
+ #include <sys/sysinfo.h>
+ #elif OS(UNIX) || OS(HAIKU)
+ #endif

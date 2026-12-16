@@ -1,0 +1,29 @@
+From: Joseph Maloney
+Subject: [WPE][GNUstep] libwebrtc: BoringSSL's CPU detection for FreeBSD on AArch64
+
+Linking WebKit for NextBSD arm64 failed on an undefined
+bssl::OPENSSL_cpuid_setup(): the non-Apple source list only had
+BoringSSL's Linux CPU files. Add cpu_aarch64_sysreg.cc (FreeBSD lets user
+space read the ID registers) and cpu_arm_freebsd.cc; each is guarded for
+its own OS and compiles to nothing elsewhere. libwebrtc.a for arm64 now
+defines the symbol.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 66b013cedd. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/ThirdParty/libwebrtc/CMakeLists.txt b/Source/ThirdParty/libwebrtc/CMakeLists.txt
+index ab902b30f2c28..c58b54e94b3b7 100644
+--- a/Source/ThirdParty/libwebrtc/CMakeLists.txt
++++ b/Source/ThirdParty/libwebrtc/CMakeLists.txt
+@@ -2517,6 +2517,10 @@ else ()
+     list(APPEND webrtc_SOURCES
+         Source/third_party/boringssl/src/crypto/cpu_aarch64_linux.cc
+         Source/third_party/boringssl/src/crypto/cpu_arm_linux.cc
++        # FreeBSD: OPENSSL_cpuid_setup() from the ID registers, which the
++        # kernel lets user space read. Both compile to nothing elsewhere.
++        Source/third_party/boringssl/src/crypto/cpu_aarch64_sysreg.cc
++        Source/third_party/boringssl/src/crypto/cpu_arm_freebsd.cc
+         Source/third_party/boringssl/src/crypto/poly1305/poly1305_arm.cc
+ 
+         Source/third_party/libyuv/source/compare.cc

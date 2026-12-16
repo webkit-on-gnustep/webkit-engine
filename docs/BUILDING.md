@@ -9,7 +9,8 @@ let `gmake` download the one CI published.
 |---|---|
 | 1 (phase 1) | The relocatable engine, `utils/build-script --archive`, and `gmake install` into any GNUstep domain |
 | 2 (phase 2) | `webkit-runtime` and one portable Linux SDK per architecture (`linux-amd64`, `linux-arm64`), tested on nine distributions |
-| Later | One FreeBSD/NextBSD SDK per architecture; the Jitsi call test |
+| 3 (phase 3) | One FreeBSD/NextBSD SDK per architecture (`freebsd15-amd64`, `freebsd15-arm64`), cross-built on Linux against webkit-runtime's FreeBSD 15.1 sysroot and runtime |
+| Later | The Jitsi call test |
 
 ## utils/build-script
 
@@ -18,7 +19,7 @@ GNUstep. It's shaped like Swift's `utils/build-script`, with Apple's build
 roots.
 
 ```sh
-utils/build-script --preset linux-amd64    # or linux-arm64
+utils/build-script --preset linux-amd64    # or linux-arm64, freebsd15-amd64, freebsd15-arm64
 utils/build-script --fetch-only            # just check out the pinned WebKit commit
 utils/build-script --archive               # also pack the SDK into out/archives/ and check it
 utils/build-script --test                  # also show the SDK runs from wherever it's unpacked

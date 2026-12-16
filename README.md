@@ -18,7 +18,8 @@ Building the SDK yourself: `utils/build-script --archive`.
 
 **Work in progress.** This repository is being built up one small pull request
 at a time. The SDKs are `linux-amd64` and `linux-arm64`, for any Linux with glibc 2.31
-or newer; a FreeBSD/NextBSD one per architecture comes next. See
+or newer, and `freebsd15-amd64` and `freebsd15-arm64`, for FreeBSD 15.1 or newer
+15.x and NextBSD 27. See
 [docs/SDK.md](docs/SDK.md) and [docs/BUILDING.md](docs/BUILDING.md).
 
 ## License
