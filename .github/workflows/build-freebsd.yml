@@ -204,7 +204,8 @@ jobs:
           prepare: |
             env ASSUME_ALWAYS_YES=yes pkg install -q mesa-libs libdrm libepoxy fontconfig freetype2 expat png libxkbcommon gettext-runtime pkgconf gnustep-make gmake
           run: |
-            set -e
+            # vmactions runs this with -u; GNUstep.sh reads unset variables.
+            set -e +u
             freebsd-version -ku
             sdk=$PWD/sdk/webkit-engine-freebsd15-amd64.tar.zst
             (cd sdk && sha256 -c "$(cut -d' ' -f1 webkit-engine-freebsd15-amd64.tar.zst.sha256)" webkit-engine-freebsd15-amd64.tar.zst)
