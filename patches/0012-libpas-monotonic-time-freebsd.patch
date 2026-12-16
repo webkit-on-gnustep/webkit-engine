@@ -1,0 +1,41 @@
+From: Joseph Maloney
+Subject: [libpas] Add a FreeBSD monotonic clock
+
+libpas is now built on every 64-bit x86_64 and ARM64 target, but
+pas_get_current_monotonic_time_nanoseconds had no FreeBSD case, so
+linking jsc failed with an undefined hidden symbol on FreeBSD (and
+NextBSD). Use CLOCK_MONOTONIC_FAST, FreeBSD's coarse monotonic clock,
+as the PlayStation path does; it is placed after that path so a
+PlayStation build is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Candidate for upstream; drop this patch once WebKit has it.
+
+--- a/Source/bmalloc/libpas/src/libpas/pas_monotonic_time.c
++++ b/Source/bmalloc/libpas/src/libpas/pas_monotonic_time.c
+@@ -36,7 +36,7 @@
+ #include <windows.h>
+ #endif
+ 
+-#if PAS_OS(LINUX) || PAS_PLATFORM(PLAYSTATION)
++#if PAS_OS(LINUX) || PAS_OS(FREEBSD) || PAS_PLATFORM(PLAYSTATION)
+ #include <time.h>
+ #endif
+ 
+@@ -97,6 +97,15 @@
+     return ts.tv_sec * 1000u * 1000u * 1000u + ts.tv_nsec;
+ }
+ 
++#elif PAS_OS(FREEBSD)
++
++uint64_t pas_get_current_monotonic_time_nanoseconds(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC_FAST, &ts);
++    return (uint64_t)ts.tv_sec * 1000u * 1000u * 1000u + ts.tv_nsec;
++}
++
+ #elif PAS_OS(WINDOWS)
+ 
+ uint64_t pas_get_current_monotonic_time_nanoseconds(void)
