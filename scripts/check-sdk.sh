@@ -4,7 +4,8 @@
 #
 # check-sdk.sh [--installed] <sdk .tar.zst>: unpack an engine SDK into a new
 # directory and check it. Called by utils/build-script --archive; CI also runs
-# it on plain Devuan 6 and Debian 13 systems. See docs/SDK.md.
+# each SDK on plain containers of several distributions (test-distros.yml).
+# See docs/SDK.md.
 #
 # Checks:
 #   layout      one top folder holding Libraries/, Headers/, Documentation/

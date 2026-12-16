@@ -1,9 +1,9 @@
 # CMake options for the portable Linux arm64 engine build: the same engine as
-# linux-amd64 (and devuan6-amd64), for arm64, built against webkit-runtime
+# linux-amd64 , for arm64, built against webkit-runtime
 # (the Devuan 4 sysroot, glibc 2.31, and the runtime's own libraries) instead
 # of the build image's packages. scripts/fetch-runtime.sh writes the
 # toolchain file that supplies the compiler, sysroot, libc++ and link flags,
-# so the linker lines of devuan6-amd64 aren't here. One option per line, used
+# so no linker lines are here. One option per line, used
 # exactly as written; "#" at the start of a line is a comment.
 # The port and build type
 -DPORT=WPE

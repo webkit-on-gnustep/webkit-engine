@@ -34,7 +34,6 @@ supported() {
 	cat <<'EOF'
   linux-amd64: Linux with glibc 2.31 or newer, amd64
   linux-arm64: Linux with glibc 2.31 or newer, arm64
-  devuan6-amd64: Devuan 6 and Debian 13, amd64 (WEBKIT_ENGINE_PLATFORM=devuan6-amd64)
 EOF
 }
 
@@ -71,8 +70,7 @@ Linux)
 	describe="${pretty:-Linux} ($arch)"
 	[ "$libc" = glibc ] || unsupported "$describe without glibc"
 	# One portable SDK per architecture, for any glibc Linux; the SDK's
-	# REQUIREMENTS say which glibc it needs (checked below). The
-	# distribution-built devuan6-amd64 SDK is still there to choose.
+	# REQUIREMENTS say which glibc it needs (checked below).
 	platform=
 	case $arch in
 	amd64|arm64) platform=linux-$arch ;;

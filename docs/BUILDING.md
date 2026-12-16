@@ -7,11 +7,9 @@ let `gmake` download the one CI published.
 
 | Stage | What works |
 |---|---|
-| 1 | The Devuan 6 build image (`scripts/image.sh`, see [IMAGES.md](IMAGES.md)) |
-| 2 | Fetching the pinned WebKit checkout |
-| 3 | Patches, configure, compile (Devuan 6 amd64) |
-| 4 (phase 1) | The relocatable engine, `utils/build-script --archive`, and `gmake install` into any GNUstep domain |
-| Later | `webkit-runtime` and one Linux and one FreeBSD/NextBSD SDK per architecture; the Jitsi call test |
+| 1 (phase 1) | The relocatable engine, `utils/build-script --archive`, and `gmake install` into any GNUstep domain |
+| 2 (phase 2) | `webkit-runtime` and one portable Linux SDK per architecture (`linux-amd64`, `linux-arm64`), tested on nine distributions |
+| Later | One FreeBSD/NextBSD SDK per architecture; the Jitsi call test |
 
 ## utils/build-script
 
@@ -20,8 +18,7 @@ GNUstep. It's shaped like Swift's `utils/build-script`, with Apple's build
 roots.
 
 ```sh
-utils/build-script                         # the only preset today: devuan6-amd64
-utils/build-script --preset devuan6-amd64  # the same, by name
+utils/build-script --preset linux-amd64    # or linux-arm64
 utils/build-script --fetch-only            # just check out the pinned WebKit commit
 utils/build-script --archive               # also pack the SDK into out/archives/ and check it
 utils/build-script --test                  # also show the SDK runs from wherever it's unpacked
@@ -29,9 +26,9 @@ utils/build-script --minutes 300           # stop compiling after 300 minutes (e
 ```
 
 A **preset** is a folder in `targets/`: its `cmake.options` (one option per
-line), `target.env` (compilers, build image), `deps.list` (build packages,
-see [IMAGES.md](IMAGES.md)) and `runtime.list` (packages the engine loads at
-run time).
+line), `target.env` (compilers, the webkit-runtime and sysroot it builds against,
+the glibc baseline) and `deps.list` (the build machine's packages: plain
+Debian 13 with build tools).
 
 The **roots**, all overridable from the environment:
 
@@ -84,7 +81,7 @@ option in `cmake.options` takes effect on the next build, but an option
 build into a new directory instead of deleting the old one:
 
 ```sh
-OBJROOT=$PWD/out/obj/devuan6-amd64-2 utils/build-script
+OBJROOT=$PWD/out/obj/linux-amd64-2 utils/build-script --preset linux-amd64
 ```
 
 ### Patches
@@ -110,36 +107,29 @@ up at run time lives under `Libraries/` (data included, `DATADIR` is
 `Libraries`), so it keeps its place relative to the library in every GNUstep
 layout. The SDK holds only `Libraries/` and `Headers/`.
 
-### Building in the image
+### Building by hand
 
-CI builds inside `ghcr.io/webkit-on-gnustep/build-devuan6-amd64`, which has
-every package in `deps.list` installed. By hand, on any Linux machine with
-Docker or Podman:
-
-```sh
-docker run -it -v "$PWD:/work" -w /work \
-    ghcr.io/webkit-on-gnustep/build-devuan6-amd64 utils/build-script --archive
-```
+On Debian 13 (or a `debian:13` container), install the preset's
+`deps.list` and run `utils/build-script --preset linux-amd64 --archive`
+(`linux-arm64` on an arm64 machine). It downloads webkit-runtime's sysroot
+and runtime itself (`scripts/fetch-runtime.sh`).
 
 ### CI
 
-`.github/workflows/build-devuan6.yml` runs on pull requests that change the
-build, on pushes to `main`, and by hand (workflow_dispatch):
+`.github/workflows/build-linux.yml` runs on pull requests that change the
+build, on pushes to `main`, and by hand (workflow_dispatch), for
+`linux-amd64` and `linux-arm64`, one after the other:
 
-1. In the build image: `utils/build-script --minutes 320`, then
+1. In plain Debian 13: `utils/build-script --minutes 320`, then
    `utils/build-script --test` (archive, check, run from two places), then
    `gmake install` into the LOCAL and USER domains with Debian's
-   gnustep-make, loading a page from each and uninstalling
-   (`scripts/test-gmake-install.sh`). ccache is restored from the last run
-   and saved at the end, even after a failure or a timeout. The SDK is
-   attached to the run.
-2. On a bare Devuan 6 and a plain Debian 13 system: install the SDK's
-   `RUNTIME-DEPENDS` and nothing else, then `scripts/check-sdk.sh --installed`.
-3. On `main` only, when both pass: publish the SDK to the `continuous`
+   gnustep-make (`scripts/test-gmake-install.sh`). ccache is restored from
+   the last run and saved at the end. The SDK is attached to the run.
+2. `test-distros.yml`: each SDK on plain containers of nine distributions,
+   with only what it leaves to the OS, loading a page from two places and
+   an https page.
+3. On `main` only, when all pass: publish both SDKs to the `continuous`
    release, which `gmake` downloads from.
-
-The run summary shows the result, the library and SDK sizes, disk use and
-the ccache statistics.
 
 ## Moving the pin
 
@@ -158,7 +148,3 @@ To move it:
 Pin bumps on `main` are deliberate, never automatic: `main` has no release
 testing, so every bump needs a build and a call test before it merges.
 
-## Build image
-
-Linux builds run in a pinned image made from the target's own distribution.
-See [IMAGES.md](IMAGES.md).
