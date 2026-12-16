@@ -175,11 +175,48 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
+  # The amd64 SDK on stock FreeBSD, in a VM (the runners have KVM; arm64 has
+  # been tested by hand on FreeBSD 15.2 arm64): 15.1, which it's built for,
+  # and 15.2. With only FreeBSD's own packages for what the SDK leaves to the
+  # OS (its RUNTIME-DEPENDS) and FreeBSD's gnustep-make: the relocation test
+  # with an https page, then gmake install, run and uninstall.
+  on-freebsd:
+    name: On FreeBSD ${{ matrix.release }} (amd64)
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['15.1', '15.2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-freebsd15-amd64
+          path: sdk
+      - name: Test in FreeBSD ${{ matrix.release }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          usesh: true
+          copyback: false
+          prepare: |
+            env ASSUME_ALWAYS_YES=yes pkg install -q mesa-libs libdrm libepoxy fontconfig freetype2 expat png libxkbcommon gettext-runtime pkgconf gnustep-make gmake
+          run: |
+            set -e
+            freebsd-version -ku
+            sdk=$PWD/sdk/webkit-engine-freebsd15-amd64.tar.zst
+            (cd sdk && sha256 -c "$(cut -d' ' -f1 webkit-engine-freebsd15-amd64.tar.zst.sha256)" webkit-engine-freebsd15-amd64.tar.zst)
+            LOAD_URL=https://www.nextbsd.org/ sh scripts/test-relocation.sh "$sdk"
+            . /usr/local/GNUstep/System/Library/Makefiles/GNUstep.sh
+            SDK=$sdk sh scripts/test-gmake-install.sh LOCAL
+
   # main only: replace each target's files on the "continuous" release, once
-  # every target has built and passed, here and on the distributions.
+  # every target has built and passed, here and on FreeBSD.
   publish:
     name: Publish to the continuous release
-    needs: [build]
+    needs: [build, on-freebsd]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
