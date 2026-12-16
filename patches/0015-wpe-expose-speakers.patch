@@ -1,0 +1,55 @@
+From: Joseph Maloney
+Subject: [WPE][GNUstep] List audio outputs to pages, so a call can choose one (#8)
+
+Pages could not see or choose a speaker: the settings that list them were
+on for Apple's ports only. Turn on ExposeSpeakersEnabled, which setSinkId()
+needs as well, and ExposeSpeakersWithoutMicrophoneEnabled, since GStreamer's
+devices don't say which microphone a speaker belongs to. Clear the list of
+speakers when devices are read again, so it doesn't fill with repeats.
+
+nextbsd/nextbsd#895
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 94fb3695e5. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml b/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
+index 05104e96faa91..27236213f798a 100644
+--- a/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
++++ b/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml
+@@ -2433,6 +2433,7 @@ ExposeSpeakersEnabled:
+   excludeFrom: [ WebKitLegacy ]
+   defaultValue:
+     "PLATFORM(COCOA)": true
++    "PLATFORM(WPE)": true
+     default: false
+     WebCore: false
+ 
+@@ -2446,6 +2447,7 @@ ExposeSpeakersWithoutMicrophoneEnabled:
+   excludeFrom: [ WebKitLegacy ]
+   defaultValue:
+     "PLATFORM(COCOA)": true
++    "PLATFORM(WPE)": true
+     default: false
+     WebCore: false
+ 
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerCaptureDeviceManager.cpp b/Source/WebCore/platform/mediastream/gstreamer/GStreamerCaptureDeviceManager.cpp
+index cc3e40389bcac..14a81af67da5a 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerCaptureDeviceManager.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerCaptureDeviceManager.cpp
+@@ -133,6 +133,7 @@ void GStreamerCaptureDeviceManager::devicesChanged()
+     stopMonitor();
+     m_gstreamerDevices.clear();
+     m_devices.clear();
++    m_speakerDevices.clear();
+ }
+ 
+ void GStreamerCaptureDeviceManager::deviceWillBeRemoved(const String& persistentId)
+@@ -313,6 +314,7 @@ void GStreamerCaptureDeviceManager::refreshCaptureDevices()
+ {
+     GST_DEBUG_OBJECT(m_deviceMonitor.get(), "Refreshing capture devices");
+     m_devices.clear();
++    m_speakerDevices.clear();
+     m_gstreamerDevices.clear();
+     if (m_isTearingDown)
+         return;

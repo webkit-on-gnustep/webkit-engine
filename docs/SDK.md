@@ -18,6 +18,23 @@ gettext's `libintl_*` names, which it does from nextbsd-webkit-support#10;
 with an older one the engine stops at `Undefined symbol
 "libintl_bindtextdomain"`.
 
+NextBSD's own features come with every SDK and switch on only where
+NextBSD provides what they use:
+
+- **Screen sharing** (`getDisplayMedia`) through NextBSD's window server,
+  when GStreamer finds the `wsdisplay` plugin's device provider; otherwise
+  the desktop portal and PipeWire, as before (patch 0016). The SDK's
+  GStreamer looks for plugins only in its own runtime folder, so a NextBSD
+  package of the engine puts `wsdisplay` (and NextBSD's camera plugin) there.
+- **Speakers** listed to pages, so a call can choose one with `setSinkId()`
+  (0015); with NextBSD's audiod they carry Sound's names (webkit-runtime's
+  OSS patch).
+- **Fonts**: with no font configured for the generic families (NextBSD
+  ships Inter and JetBrains Mono only), the last-resort font is an installed
+  one, not an empty font with no height (0014).
+- **VP9 and AV1** video no longer grow GPU memory with Mesa (0013; every
+  platform).
+
 ## Installing it: gmake
 
 The GNUmakefile is an ordinary gnustep-make project. It builds nothing:
