@@ -1,0 +1,49 @@
+From: Joseph Maloney
+Subject: [Skia] Last-resort font: match by character before giving up on fonts
+
+With fontconfig, when no installed font is configured for the generic
+families (NextBSD ships only Inter and JetBrains Mono, which fontconfig's
+own 60-latin.conf doesn't list), Skia finds neither "serif" nor a weak
+match: its fontconfig font manager still checks that the font it finds is
+one of the families fontconfig bound strongly, even when no family is
+given. lastResortFallbackFont then used SkTypeface::MakeEmpty().
+
+Glyphs still came from per-character fallback, so text looked right, but
+the primary font's metrics were the empty font's: zero ascent and descent.
+Inline boxes had no height, so links could not be hit. On GitHub, folders
+and repositories could not be clicked, and background-clip: text headings
+(www.nextbsd.org's wordmark) were cut off.
+
+Before the empty font, try matchFamilyStyleCharacter() for a Latin letter,
+which has no family-name check and returns an installed font.
+
+Tested on NextBSD 27.0 (XPS 9320) with no fontconfig alias for the generic
+families: every family in a test page now has a 24px line box at 20px
+(before: 0, except "Inter" named directly); clicking a folder on
+github.com/gnustep/libs-back opens it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 77d482f3c1. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/WebCore/platform/graphics/skia/FontCacheSkia.cpp b/Source/WebCore/platform/graphics/skia/FontCacheSkia.cpp
+index c20bf56b3eb7e..574d2c2df154c 100644
+--- a/Source/WebCore/platform/graphics/skia/FontCacheSkia.cpp
++++ b/Source/WebCore/platform/graphics/skia/FontCacheSkia.cpp
+@@ -188,6 +188,16 @@ Ref<Font> FontCache::lastResortFallbackFont(const FontDescription& fontDescripti
+ 
+     // Passing nullptr as family name makes Skia use a weak match.
+     auto typeface = fontManager().matchFamilyStyle(nullptr, skiaFontStyle(fontDescription));
++    if (!typeface) {
++        // Skia's fontconfig font manager still wants the font it finds to be
++        // one of the families fontconfig bound strongly, so with no font
++        // configured for the generic families (only "Inter" installed, say)
++        // both lookups above fail. Matching by character has no such check:
++        // any installed font with Latin letters beats the empty font below,
++        // whose zero ascent and descent give text no height, so links drawn
++        // with it can't be hit or clicked.
++        typeface = fontManager().matchFamilyStyleCharacter(nullptr, skiaFontStyle(fontDescription), nullptr, 0, 'A');
++    }
+     if (!typeface) {
+         // LastResort is guaranteed to be non-null, so fallback to empty font with not glyphs.
+         typeface = SkTypeface::MakeEmpty();

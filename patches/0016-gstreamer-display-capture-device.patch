@@ -1,0 +1,136 @@
+From: Joseph Maloney
+Subject: [WPE][GNUstep] WebRTC and screen sharing on NextBSD
+
+Turns on WebRTC and media streams for the NextBSD build, with the in-tree
+libwebrtc, and shares the screen through NextBSD's window server.
+
+libwebrtc on NextBSD (FreeBSD-derived, built as WEBRTC_LINUX for the rest
+of its POSIX code):
+- CMake: ALSA, its audio device module and WEBRTC_ENABLE_LINUX_ALSA only on
+  Linux (WebKit gives libwebrtc its audio); WEBRTC_BSD and
+  __Userspace_os_FreeBSD (usrsctp) elsewhere; the bundled libvpx's include
+  directory for non-Apple ports too (WebRTCPrefix.h and the VP8/VP9 codecs
+  include it, and it was only added on Apple's platforms).
+- rtc_base: poll, not epoll; no IP_PMTUDISC (don't-fragment) or
+  TCP_USER_TIMEOUT; pthread_getthreadid_np and pthread_set_name_np for
+  thread ids and names.
+
+Screen sharing (getDisplayMedia):
+- GStreamerDisplayCaptureDeviceManager uses the screen device of the
+  wsdisplay GStreamer plugin's device provider (wsdisplaydeviceprovider,
+  WindowServer's capture streams) where it's installed, instead of the
+  desktop portal and PipeWire; stopSource no longer dereferences a missing
+  portal session.
+- GStreamerVideoCaptureSource::createDisplaySource for such a device, and
+  the GstDevice constructor takes the device type from the capturer (it
+  took every device for a camera).
+- GStreamerVideoCapturer::handleSample: a display capture's size is never
+  set (resizing it is disabled), and VideoFrameGStreamer::create takes the
+  size it's given, so every frame was 0x0 and the WebRTC sender dropped
+  them all; an empty size is now the sample's own.
+
+GNUstep API: WebView answers WebKit's permission requests for media.
+Screen sharing is allowed (the window server asks the user, with its own
+prompt and recording indicator); camera and microphone go to the new
+WebUIDelegate method webView:shouldAllowMediaCaptureFromOrigin:audio:video:
+and are refused without it.
+
+Tested on the XPS (NextBSD amd64, native build): getDisplayMedia, then an
+RTCPeerConnection loopback: VP9 at 3840x2400, ~28 fps, the remote video
+shows the screen.
+
+Needs libevent and Opus from nextbsd-webkit-support, and the wsdisplay
+plugin installed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Taken from nextbsd/WebKit 06e772507b. Only the WebCore part (screen sharing through a GStreamer display device, used where NextBSD's wsdisplay plugin is installed). The libwebrtc part is 0011-libwebrtc-freebsd.patch; the GNUstep WebView part belongs to webkit-framework; the GStreamerVideoCapturer.cpp size fix is left out, since WebKit at this pin sizes display frames from their caps itself. Candidate for upstream; drop this patch once WebKit has it.
+
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerDisplayCaptureDeviceManager.cpp b/Source/WebCore/platform/mediastream/gstreamer/GStreamerDisplayCaptureDeviceManager.cpp
+index cb0faac6841db..4dbaf344a7944 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerDisplayCaptureDeviceManager.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerDisplayCaptureDeviceManager.cpp
+@@ -57,8 +57,30 @@ void GStreamerDisplayCaptureDeviceManager::computeCaptureDevices(CompletionHandl
+     callback();
+ }
+ 
++// NextBSD's window server shares the screen itself (and asks the user):
++// the wsdisplay GStreamer plugin offers it as a device. Where that plugin is
++// installed, it's used instead of the desktop portal and PipeWire.
++static GRefPtr<GstDevice> windowServerScreenDevice()
++{
++    GstDeviceProvider* provider = gst_device_provider_factory_get_by_name("wsdisplaydeviceprovider");
++    if (!provider)
++        return nullptr;
++    GList* devices = gst_device_provider_get_devices(provider);
++    GRefPtr<GstDevice> device;
++    if (devices)
++        device = GST_DEVICE(devices->data);
++    g_list_free_full(devices, gst_object_unref);
++    gst_object_unref(provider);
++    return device;
++}
++
+ CaptureSourceOrError GStreamerDisplayCaptureDeviceManager::createDisplayCaptureSource(const CaptureDevice& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints)
+ {
++    if (auto screen = windowServerScreenDevice()) {
++        GStreamerCaptureDevice captureDevice(WTF::move(screen), device.persistentId(), device.type(), device.label(), device.groupId());
++        return GStreamerVideoCaptureSource::createDisplaySource(WTF::move(captureDevice), WTF::move(hashSalts), constraints);
++    }
++
+     const auto it = m_sessions.find(device.persistentId());
+     if (it != m_sessions.end()) {
+         auto& node = it->value;
+@@ -153,6 +175,9 @@ void GStreamerDisplayCaptureDeviceManager::stopSource(const String& persistentID
+         return;
+ 
+     auto session = m_sessions.take(persistentID);
++    // A source that didn't come from the portal has no session.
++    if (!session)
++        return;
+     m_portal->closeSession(session->path);
+ }
+ 
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.cpp b/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.cpp
+index c6b27c7463808..a3b73c4b36fde 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.cpp
+@@ -114,6 +114,16 @@ CaptureSourceOrError GStreamerVideoCaptureSource::createPipewireSource(const Pip
+     return CaptureSourceOrError(WTF::move(source));
+ }
+ 
++CaptureSourceOrError GStreamerVideoCaptureSource::createDisplaySource(GStreamerCaptureDevice&& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints)
++{
++    auto source = adoptRef(*new GStreamerVideoCaptureSource(WTF::move(device), WTF::move(hashSalts)));
++    if (constraints) {
++        if (auto result = source->applyConstraints(*constraints))
++            return CaptureSourceOrError(CaptureSourceError { result->invalidConstraint });
++    }
++    return CaptureSourceOrError(WTF::move(source));
++}
++
+ VideoCaptureFactory& GStreamerVideoCaptureSource::factory()
+ {
+     static NeverDestroyed<GStreamerVideoCaptureSourceFactory> factory;
+@@ -144,6 +154,7 @@ GStreamerVideoCaptureSource::GStreamerVideoCaptureSource(GStreamerCaptureDevice&
+     , m_deviceType(CaptureDevice::DeviceType::Camera)
+ {
+     initializeVideoCaptureSourceDebugCategory();
++    m_deviceType = m_capturer->deviceType();
+     m_capturer->addObserver(*this);
+ 
+     auto& singleton = GStreamerVideoCaptureDeviceManager::singleton();
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.h b/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.h
+index 1706f092ed42a..d3b5d46ecb26c 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.h
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerVideoCaptureSource.h
+@@ -36,6 +36,9 @@ class GStreamerVideoCaptureSource final : public RealtimeVideoCaptureSource, GSt
+ public:
+     static CaptureSourceOrError create(String&& deviceID, MediaDeviceHashSalts&&, const MediaConstraints*);
+     static CaptureSourceOrError createPipewireSource(const PipeWireCaptureDevice&, MediaDeviceHashSalts&&, const MediaConstraints*);
++    // A screen or window from a GstDevice that isn't PipeWire's (on NextBSD,
++    // the window server's, from the wsdisplay plugin's device provider).
++    static CaptureSourceOrError createDisplaySource(GStreamerCaptureDevice&&, MediaDeviceHashSalts&&, const MediaConstraints*);
+ 
+     WEBCORE_EXPORT static VideoCaptureFactory& factory();
+ 
