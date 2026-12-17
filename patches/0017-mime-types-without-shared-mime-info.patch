@@ -1,0 +1,68 @@
+From: Joseph Maloney
+Subject: [GLib] Common web types by extension when the system has no MIME database (#29)
+
+MIMETypeRegistryXdg asks xdgmime, which reads freedesktop's
+shared-mime-info. FreeBSD and NextBSD don't ship it (nor does a minimal
+Linux), so every extension maps to nothing. A local file then gets GIO's
+content sniff, text/plain for any text, and file:///page.html is shown
+as source.
+
+When xdgmime has no answer, mimeTypeForExtension falls back to a small
+table of the web's common types (HTML, XHTML, XML, SVG, CSS, JavaScript,
+JSON, text, WebAssembly, PDF, images, audio, video, fonts). Where the
+database exists, xdgmime answers first and nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Ours. Could go upstream as a fallback for systems without shared-mime-info.
+
+diff --git a/Source/WebCore/platform/xdg/MIMETypeRegistryXdg.cpp b/Source/WebCore/platform/xdg/MIMETypeRegistryXdg.cpp
+index 94122527e..7f4e4448f 100644
+--- a/Source/WebCore/platform/xdg/MIMETypeRegistryXdg.cpp
++++ b/Source/WebCore/platform/xdg/MIMETypeRegistryXdg.cpp
+@@ -34,6 +34,36 @@
+ #define MAX_EXTENSION_COUNT 10
+ namespace WebCore {
+ 
++// The web's common types by extension, for when the system has no MIME
++// database (shared-mime-info) for xdgmime to read: FreeBSD and NextBSD
++// without it, or a minimal Linux. Without these a local .html file is
++// sniffed as text/plain and shown as source.
++static ASCIILiteral builtInMIMETypeForExtension(StringView extension)
++{
++    static constexpr std::pair<ASCIILiteral, ASCIILiteral> types[] = {
++        { "html"_s, "text/html"_s }, { "htm"_s, "text/html"_s }, { "shtml"_s, "text/html"_s },
++        { "xhtml"_s, "application/xhtml+xml"_s }, { "xht"_s, "application/xhtml+xml"_s },
++        { "xml"_s, "text/xml"_s }, { "xsl"_s, "text/xsl"_s }, { "svg"_s, "image/svg+xml"_s },
++        { "css"_s, "text/css"_s }, { "js"_s, "text/javascript"_s }, { "mjs"_s, "text/javascript"_s },
++        { "json"_s, "application/json"_s }, { "txt"_s, "text/plain"_s }, { "vtt"_s, "text/vtt"_s },
++        { "md"_s, "text/markdown"_s }, { "csv"_s, "text/csv"_s }, { "wasm"_s, "application/wasm"_s },
++        { "pdf"_s, "application/pdf"_s }, { "png"_s, "image/png"_s }, { "apng"_s, "image/apng"_s },
++        { "jpg"_s, "image/jpeg"_s }, { "jpeg"_s, "image/jpeg"_s }, { "gif"_s, "image/gif"_s },
++        { "webp"_s, "image/webp"_s }, { "avif"_s, "image/avif"_s }, { "jxl"_s, "image/jxl"_s },
++        { "bmp"_s, "image/bmp"_s }, { "ico"_s, "image/vnd.microsoft.icon"_s },
++        { "mp4"_s, "video/mp4"_s }, { "m4v"_s, "video/mp4"_s }, { "webm"_s, "video/webm"_s },
++        { "ogv"_s, "video/ogg"_s }, { "mp3"_s, "audio/mpeg"_s }, { "m4a"_s, "audio/mp4"_s },
++        { "aac"_s, "audio/aac"_s }, { "flac"_s, "audio/flac"_s }, { "opus"_s, "audio/ogg"_s },
++        { "woff"_s, "font/woff"_s }, { "woff2"_s, "font/woff2"_s }, { "ttf"_s, "font/ttf"_s },
++        { "otf"_s, "font/otf"_s },
++    };
++    for (auto& [knownExtension, type] : types) {
++        if (equalIgnoringASCIICase(extension, knownExtension))
++            return type;
++    }
++    return { };
++}
++
+ String MIMETypeRegistry::mimeTypeForExtension(StringView string)
+ {
+     if (string.isEmpty())
+@@ -47,6 +77,8 @@ String MIMETypeRegistry::mimeTypeForExtension(StringView string)
+         if (mimeType != XDG_MIME_TYPE_UNKNOWN && !StringView::fromLatin1(mimeType).startsWith("application/x-extension-"_s))
+             return String::fromUTF8(mimeType);
+     }
++    if (auto type = builtInMIMETypeForExtension(string); !type.isNull())
++        return type;
+ 
+     return String();
+ }

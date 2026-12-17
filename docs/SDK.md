@@ -38,6 +38,10 @@ NextBSD-only.
   one, not an empty font with no height (0014).
 - **VP9 and AV1** video no longer grow GPU memory with Mesa (0013; every
   platform).
+- **Local files** get their type from their extension (`.html`, `.css`,
+  `.svg`, images, video…) on systems with no MIME database, such as FreeBSD
+  and NextBSD, so `file:///page.html` shows the page, not its source (0017;
+  every platform, used only where the system has no answer).
 
 ## Installing it: gmake
 
