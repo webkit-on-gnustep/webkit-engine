@@ -12,23 +12,27 @@ only graphics, X11, fonts, sound and libc to the system. gmake picks it on
 any glibc Linux. For FreeBSD 15.1 or newer 15.x and NextBSD 27 there are
 `freebsd15-amd64` and `freebsd15-arm64`, built the same way against a
 FreeBSD 15.1 sysroot; gmake picks them there. (The earlier `devuan6-amd64` SDK, built against Devuan 6's
-own packages, is retired.) On FreeBSD, gettext's `libintl.so.8` comes from
-the gettext-runtime package. NextBSD's own `libintl.so.8` must export GNU
-gettext's `libintl_*` names, which it does from nextbsd-webkit-support#10;
-with an older one the engine stops at `Undefined symbol
-"libintl_bindtextdomain"`.
+own packages, is retired.) The FreeBSD SDKs carry their own libintl,
+linked into their libraries with hidden symbols (webkit-runtime#18), so
+they need no `libintl.so.8` from the system and never take the place of the
+one other libraries use; Linux's glibc has gettext.
 
 NextBSD's own features come with every SDK and switch on only where
 NextBSD provides what they use:
 
 - **Screen sharing** (`getDisplayMedia`) through NextBSD's window server,
   when GStreamer finds the `wsdisplay` plugin's device provider; otherwise
-  the desktop portal and PipeWire, as before (patch 0016). The SDK's
-  GStreamer looks for plugins only in its own runtime folder, so a NextBSD
-  package of the engine puts `wsdisplay` (and NextBSD's camera plugin) there.
+  the desktop portal and PipeWire, as before (patch 0016).
 - **Speakers** listed to pages, so a call can choose one with `setSinkId()`
-  (0015); with NextBSD's audiod they carry Sound's names (webkit-runtime's
-  OSS patch).
+  (0015).
+
+NextBSD's own GStreamer plugins (`wsdisplay` for the screen, `camerad` for
+cameras, `audiod` for Sound's device names and an output that changes
+mid-call) come from
+[gstreamer-plugins](https://github.com/webkit-on-gnustep/gstreamer-plugins),
+installed into a domain's `Library/WebKit/GStreamer`, which WebKit.framework
+puts on the SDK's GStreamer plugin path. The SDK itself carries nothing
+NextBSD-only.
 - **Fonts**: with no font configured for the generic families (NextBSD
   ships Inter and JetBrains Mono only), the last-resort font is an installed
   one, not an empty font with no height (0014).
