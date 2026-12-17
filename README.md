@@ -21,8 +21,3 @@ at a time. The SDKs are `linux-amd64` and `linux-arm64`, for any Linux with glib
 or newer, and `freebsd15-amd64` and `freebsd15-arm64`, for FreeBSD 15.1 or newer
 15.x and NextBSD 27. See
 [docs/SDK.md](docs/SDK.md) and [docs/BUILDING.md](docs/BUILDING.md).
-
-## License
-
-BSD-2-Clause for the files written for this repository (see `LICENSE`).
-WebKit and the libraries it uses keep their own licenses.
