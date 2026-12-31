@@ -28,7 +28,7 @@ NextBSD provides what they use:
 ### Media on libav
 
 All media is on FFmpeg's libav (webkit-engine#42), through the libav media
-engine (patches 0017-0027): `<video>` and `<audio>` with Media Source
+engine (patches 0017-0028): `<video>` and `<audio>` with Media Source
 Extensions, Web Audio, cameras, microphones and screens, and WebRTC's media.
 The engine is built with GStreamer off, and the SDK carries no GStreamer.
 Sound goes out on OSS on FreeBSD and NextBSD, and on ALSA on Linux.

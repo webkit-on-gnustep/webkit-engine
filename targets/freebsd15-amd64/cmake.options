@@ -26,7 +26,7 @@
 # FreeBSD with patches 0009-0011 (no ALSA: WebKit gives it audio through
 # libav).
 # No GStreamer (webkit-engine#41): every media area is on the libav media
-# engine (patches 0017-0027). Sound goes out on OSS (FreeBSD) or ALSA (Linux);
+# engine (patches 0017-0028). Sound goes out on OSS (FreeBSD) or ALSA (Linux);
 # cameras, microphones and screens come from media plugins
 # (webkit-media-plugins), loaded from WKMEDIA_PLUGIN_PATH.
 -DUSE_GSTREAMER=OFF

@@ -1,0 +1,75 @@
+3 files
+IDENTICAL
+From: Joseph Maloney
+Subject: [libav] MSE on by default without GStreamer; Web Audio without a sound device (#38 #37)
+
+Found in the fresh-VM test of Browser.app from Software.app (NextBSD 27.1
+Continuous, arm64): YouTube said "Your browser can't play this video".
+MediaPlayerPrivateLibavMSE still claimed MSE types only with
+WEBKIT_LIBAV_MEDIA=1, the A/B switch from when GStreamer was built too, and
+the XPS tests always set it. And on a machine without a sound device an
+AudioContext never started: its destination had no null-sink fallback,
+while media elements did.
+
+- libav: MSE on by default without GStreamer; Web Audio falls back to the null sink
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp
+index c963f350ef..132681be0e 100644
+--- a/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp
++++ b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp
+@@ -93,7 +93,12 @@ std::unique_ptr<AudioOutputLibav> AudioDestinationLibav::createOutput(bool silen
+ {
+     if (silent)
+         return AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels(), createLibavAudioSinkNull());
+-    return AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels());
++    if (auto output = AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels()))
++        return output;
++    // No audio device (a machine without sound, a VM): render into the null
++    // sink, as media elements do, so the context still runs and its clock moves.
++    WTFLogAlways("AudioDestinationLibav: no audio output, rendering into the null sink");
++    return AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels(), createLibavAudioSinkNull());
+ }
+ 
+ void AudioDestinationLibav::startRendering(CompletionHandler<void(bool)>&& completionHandler)
+diff --git a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
+index f033369d8c..e85a9bcf1b 100644
+--- a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
++++ b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
+@@ -86,12 +86,18 @@ void MediaPlayerPrivateLibavMSE::registerMediaEngine(MediaEngineRegistrar regist
+ 
+ bool MediaPlayerPrivateLibavMSE::isEnabled()
+ {
+-    // Until the libav engines can replace GStreamer, they are opt-in.
++#if !USE(GSTREAMER)
++    // Without GStreamer this is the only Media Source Extensions engine.
++    return true;
++#else
++    // With GStreamer built in, its MSE engine keeps the MSE types unless
++    // WEBKIT_LIBAV_MEDIA=1 asks for this one (A/B tests).
+     static bool enabled = [] {
+         auto* value = getenv("WEBKIT_LIBAV_MEDIA");
+         return value && !strcmp(value, "1");
+     }();
+     return enabled;
++#endif
+ }
+ 
+ static const HashSet<String>& supportedContainerTypes()
+diff --git a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.h b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.h
+index ea4b20f8ba..cc0956277b 100644
+--- a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.h
++++ b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.h
+@@ -43,8 +43,9 @@ class MediaSourcePrivateLibav;
+ 
+ // The Media Source Extensions engine on libav: SourceBufferPrivateLibav parses
+ // the appended segments, LibavMSEPlayback decodes and presents the samples
+-// WebCore's SourceBufferPrivate enqueues. Claims MSE types only when the
+-// environment has WEBKIT_LIBAV_MEDIA=1; GStreamer's MSE engine keeps them otherwise.
++// WebCore's SourceBufferPrivate enqueues. Without GStreamer it claims the MSE
++// types; with GStreamer built in, only when the environment has
++// WEBKIT_LIBAV_MEDIA=1, and GStreamer's MSE engine keeps them otherwise.
+ class MediaPlayerPrivateLibavMSE final
+     : public MediaPlayerPrivateInterface
+     , public ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<MediaPlayerPrivateLibavMSE, WTF::DestructionThread::Main>
